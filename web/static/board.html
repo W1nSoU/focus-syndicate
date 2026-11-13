@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FOCUS SYNDICATE — Табло Проектора</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --border: #e1e5ed;
+      --text: #131722;
+      --muted: #656d7e;
+      --green: #089981;
+      --red: #f23645;
+      --blue: #2962ff;
+      --gold: #c98a12;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: #131722;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 16px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+    }
+    .phase-chip {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: #131722;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.04em;
+    }
+    main {
+      flex: 1;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px 32px;
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      align-content: start;
+      gap: 24px;
+    }
+    .banner {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, #131722, #1e293b);
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 28px 32px;
+      display: none;
+    }
+    .banner.visible { display: block; }
+    .banner h2 { margin: 0 0 8px; font-size: 28px; }
+    .banner p { margin: 0; font-size: 18px; color: #cbd5e1; }
+    .banner.crisis { background: linear-gradient(135deg, #7f1d1d, #991b1b); }
+    .banner.lock { background: linear-gradient(135deg, #92400e, #b45309); }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 2px 8px rgba(19, 23, 34, 0.03);
+    }
+    .panel h2 {
+      margin: 0 0 16px;
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .syn-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .syn-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: #ffffff;
+    }
+    .syn-card.rank-1 {
+      border-color: var(--gold);
+      background: #fffbeb;
+    }
+    .syn-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .syn-name { font-weight: 800; font-size: 16px; }
+    .syn-cap {
+      font-weight: 900;
+      font-size: 17px;
+      color: var(--green);
+      font-variant-numeric: tabular-nums;
+    }
+    .syn-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .syn-members {
+      font-size: 12px;
+      color: #334155;
+    }
+    .qr-box {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+    .qr-box img {
+      width: 156px;
+      height: 156px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+    .feed-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .feed-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border-left: 4px solid var(--blue);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .feed-item.long { border-left-color: var(--green); }
+    .feed-item.short { border-left-color: var(--red); }
+    .feed-item.mc { border-left-color: #d97706; background: #fffbeb; }
+    .duel-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      text-align: center;
+      padding: 12px 0;
+    }
+    .duel-team {
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+    }
+    .duel-team h3 { margin: 0 0 6px; font-size: 20px; }
+    .duel-vs { font-size: 24px; font-weight: 900; color: var(--muted); }
+    .trader-list {
+      margin: 12px 0 0;
+      padding-left: 20px;
+      font-size: 14px;
+    }
+    .trader-list li {
+      margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-mark">FS</div>
+      <h1>FOCUS SYNDICATE · ВЕЛИКА ГРА КАПІТАЛІВ</h1>
+    </div>
+    <span class="phase-chip" id="board-phase">LOBBY</span>
+  </header>
+
+  <main>
+    <section class="banner" id="mode-banner" aria-live="polite">
+      <h2 id="banner-title"></h2>
+      <p id="banner-subtitle"></p>
+    </section>
+
+    <section class="panel" id="left-panel">
+      <h2>
+        <span>🏆 Рейтинг Синдикатів</span>
+        <span id="players-badge" style="font-size: 13px; color: var(--muted);">0 гравців</span>
+      </h2>
+      <div class="syn-grid" id="syn-grid"></div>
+
+      <div id="duel-panel" style="display: none; margin-top: 20px;">
+        <h2>🤝 Дуель Капіталів · Split or Steal</h2>
+        <div class="duel-grid">
+          <div class="duel-team">
+            <h3 id="duel-name-a">Команда A</h3>
+            <div id="duel-choice-a">⏳ Думає...</div>
+          </div>
+          <div class="duel-vs">VS</div>
+          <div class="duel-team">
+            <h3 id="duel-name-b">Команда B</h3>
+            <div id="duel-choice-b">⏳ Думає...</div>
+          </div>
+        </div>
+        <div id="duel-outcome" style="margin-top: 10px; font-weight: 800; font-size: 16px;"></div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="qr-box" id="qr-box">
+        <img src="/api/qr/join.png" alt="QR-код для входу в бот FOCUS SYNDICATE" width="156" height="156">
+        <div>
+          <strong style="font-size: 17px;">Вхід у гру через Telegram</strong>
+          <p style="margin: 6px 0 0; font-size: 13px; color: var(--muted);">
+            Скануйте QR-код, створіть свій синдикат або приєднайтеся до лідера за 4-значним кодом.
+          </p>
+        </div>
+      </div>
+
+      <h2>⚡ Жива стрічка ринку</h2>
+      <ul class="feed-list" id="feed-list">
+        <li class="feed-item">Система готова. Чекаємо на перші синдикати...</li>
+      </ul>
+
+      <h2 style="margin-top: 20px;">💎 Топ Трейдери</h2>
+      <ol class="trader-list" id="trader-list"></ol>
+    </aside>
+  </main>
+
+  <script>
+    (function () {
+      const feedItems = [];
+
+      function pushFeed(text, kindClass) {
+        feedItems.unshift({ text, kindClass: kindClass || "" });
+        if (feedItems.length > 10) feedItems.pop();
+        const ul = document.getElementById("feed-list");
+        ul.replaceChildren();
+        for (const item of feedItems) {
+          const li = document.createElement("li");
+          li.className = "feed-item " + item.kindClass;
+          li.textContent = item.text;
+          ul.appendChild(li);
+        }
+      }
+
+      function renderSnapshot(snap) {
+        const state = snap.state || {};
+        const phase = state.phase || "LOBBY";
+        const mode = state.board_mode || phase;
+        document.getElementById("board-phase").textContent = `${phase}`;
+        document.getElementById("players-badge").textContent = `${snap.players_count || 0} учасників`;
+
+        const banner = document.getElementById("mode-banner");
+        const bTitle = document.getElementById("banner-title");
+        const bSub = document.getElementById("banner-subtitle");
+        banner.className = "banner";
+
+        if (phase === "PRE_MARKET_LOCK" || mode === "LOCK") {
+          banner.classList.add("visible", "lock");
+          bTitle.textContent = "⏳ Скоро почнуться торги!";
+          bSub.textContent = "Увага на головний екран. Підготовка першого спікера та відкриття ринку.";
+        } else if (phase === "SYNERGY" || mode === "SYNERGY") {
+          banner.classList.add("visible", "crisis");
+          bTitle.textContent = "⚡ РИНКОВА КРИЗА · РАУНД СИНЕРГІЇ";
+          bSub.textContent = state.crisis_text || "Знайдіть партнера через QR (+1,000,000 FD кожному)!";
+        } else if (phase === "TRADING" && snap.pitch) {
+          banner.classList.add("visible");
+          bTitle.textContent = `📈 НА СЦЕНІ: ${snap.pitch.syndicate_name} — ${snap.pitch.speaker_name}`;
+          bSub.textContent = `Поточний курс: ${Number(snap.pitch.current_price).toFixed(3)} · Торги в боті відкрито!`;
+        } else if (phase === "FINALE" || mode === "FINALE") {
+          const syns = snap.syndicates || [];
+          const winner = syns[0];
+          banner.classList.add("visible");
+          bTitle.textContent = winner
+            ? `🏆 ПЕРЕМОЖЕЦЬ FOCUS SYNDICATE: ${winner.name}`
+            : "🏆 ФІНАЛ FOCUS SYNDICATE";
+          bSub.textContent = winner
+            ? `Фінальний капітал синдикату: ${Number(winner.total_capital).toLocaleString("uk-UA")} FD`
+            : "Підведення підсумків великої гри капіталів";
+        }
+
+        const qrBox = document.getElementById("qr-box");
+        qrBox.style.display = (phase === "LOBBY" || mode === "LOBBY") ? "flex" : "none";
+
+        const grid = document.getElementById("syn-grid");
+        grid.replaceChildren();
+        (snap.syndicates || []).forEach((s, idx) => {
+          const card = document.createElement("div");
+          card.className = "syn-card" + (idx === 0 ? " rank-1" : "");
+
+          const top = document.createElement("div");
+          top.className = "syn-top";
+          const nameEl = document.createElement("span");
+          nameEl.className = "syn-name";
+          nameEl.textContent = `${idx + 1}. ${s.name}`;
+          const capEl = document.createElement("span");
+          capEl.className = "syn-cap";
+          capEl.textContent = `${Number(s.total_capital).toLocaleString("uk-UA")} FD`;
+          top.append(nameEl, capEl);
+
+          const meta = document.createElement("div");
+          meta.className = "syn-meta";
+          meta.textContent = `Код: ${s.code_4} · Ресурс: ${s.resource_name || "—"} · Учасників: ${s.member_count ?? 0}`;
+
+          const members = document.createElement("div");
+          members.className = "syn-members";
+          members.textContent = (s.members || []).map((m) => `${m.full_name} (${m.role})`).join(" · ") || "Очікує учасників";
+
+          card.append(top, meta, members);
+          grid.appendChild(card);
+        });
+
+        const duelPanel = document.getElementById("duel-panel");
+        if (snap.duel && (phase === "DUEL" || mode === "DUEL")) {
+          duelPanel.style.display = "block";
+          const d = snap.duel;
+          document.getElementById("duel-name-a").textContent = d.name_a;
+          document.getElementById("duel-name-b").textContent = d.name_b;
+          if (d.status === "RESOLVED") {
+            document.getElementById("duel-choice-a").textContent = d.choice_a === "SPLIT" ? "🤝 ПОДІЛИТИ" : "🗡 ЗАБРАТИ";
+            document.getElementById("duel-choice-b").textContent = d.choice_b === "SPLIT" ? "🤝 ПОДІЛИТИ" : "🗡 ЗАБРАТИ";
+            document.getElementById("duel-outcome").textContent = `Результат дуелі: ${d.outcome}`;
+          } else {
+            document.getElementById("duel-choice-a").textContent = d.choice_a ? "✓ Рішення прийнято" : "⏳ Думає...";
+            document.getElementById("duel-choice-b").textContent = d.choice_b ? "✓ Рішення прийнято" : "⏳ Думає...";
+            document.getElementById("duel-outcome").textContent = `Банк дуелі: ${Number(d.pot || ((d.deposit_each || 0) + (d.system_bonus || 0))).toLocaleString("uk-UA")} FD · Ставки аудиторії відкрито!`;
+          }
+        } else {
+          duelPanel.style.display = "none";
+        }
+
+        const tList = document.getElementById("trader-list");
+        tList.replaceChildren();
+        (snap.top_players || []).slice(0, 7).forEach((p) => {
+          const li = document.createElement("li");
+          li.textContent = `${p.full_name} — ${Number(p.wallet).toLocaleString("uk-UA")} FD`;
+          tList.appendChild(li);
+        });
+      }
+
+      async function loadInitial() {
+        try {
+          const r = await fetch("/api/state");
+          if (r.ok) renderSnapshot(await r.json());
+        } catch (_e) {}
+      }
+
+      function connectWs() {
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${location.host}/ws`);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === "trade_event" && msg.event) {
+              const e = msg.event;
+              if (e.kind === "open") {
+                pushFeed(`${e.player}: ${e.side} ${Number(e.margin).toLocaleString("uk-UA")} FD (x${e.leverage}) @ ${Number(e.price).toFixed(3)}`, e.side === "LONG" ? "long" : "short");
+              } else {
+                pushFeed(`${e.player} закрив ${e.side}: PnL ${Number(e.pnl) >= 0 ? "+" : ""}${Number(e.pnl).toLocaleString("uk-UA")} FD`, Number(e.pnl) >= 0 ? "long" : "short");
+              }
+            }
+            if (msg.type === "margin_call" && msg.margin_call) {
+              pushFeed(`⚡ MARGIN CALL ${msg.margin_call.direction}! Ліквідовано позицій: ${msg.margin_call.liquidated_count}`, "mc");
+            }
+            if (msg.type === "headhunt_done" && msg.headhunt) {
+              pushFeed(`💸 Трансфер: ${msg.headhunt.player_name} -> ${msg.headhunt.to_syndicate}`, "mc");
+            }
+            if (msg.state) {
+              renderSnapshot(msg);
+            }
+          } catch (_e) {}
+        };
+        ws.onclose = () => { setTimeout(connectWs, 1500); };
+      }
+
+      loadInitial();
+      connectWs();
+    })();
+  </script>
+</body>
+</html>

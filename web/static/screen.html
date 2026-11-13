@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FOCUS SYNDICATE — Графік</title>
+  <script src="/static/lightweight-charts.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #ffffff;
+      color: #131722;
+      font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tv-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      background: #ffffff;
+    }
+    .tv-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+    }
+    #tv-chart {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .tv-legend {
+      position: absolute;
+      top: 10px;
+      left: 14px;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.86);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .tv-row-title {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 13px;
+      line-height: 18px;
+    }
+    .tv-symbol-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: #131722;
+      font-size: 14px;
+    }
+    .tv-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #e84142;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: 800;
+    }
+    .tv-ohlc {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: #787b86;
+    }
+    .tv-ohlc strong {
+      font-weight: 500;
+      margin-left: 2px;
+    }
+    .up { color: #089981; }
+    .down { color: #f23645; }
+    .tv-quotes {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tv-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 72px;
+      padding: 3px 10px;
+      border-radius: 4px;
+      background: #ffffff;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+    .tv-pill-sell {
+      border: 1px solid #f23645;
+      color: #f23645;
+    }
+    .tv-pill-buy {
+      border: 1px solid #2962ff;
+      color: #2962ff;
+    }
+    .tv-pill-price {
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .tv-pill-label {
+      font-size: 9px;
+      letter-spacing: 0.04em;
+      font-weight: 600;
+    }
+    .tv-spread {
+      font-size: 11px;
+      color: #787b86;
+      font-variant-numeric: tabular-nums;
+    }
+    .tv-volume-line {
+      font-size: 12px;
+      color: #787b86;
+      font-variant-numeric: tabular-nums;
+    }
+    .tv-volume-line strong {
+      font-weight: 600;
+      margin-left: 4px;
+    }
+    .tv-watermark {
+      position: absolute;
+      left: 14px;
+      bottom: 34px;
+      z-index: 8;
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #131722;
+      opacity: 0.85;
+    }
+    .tv-watermark-mark {
+      font-weight: 900;
+      letter-spacing: -0.06em;
+      font-size: 15px;
+    }
+    .tv-footer {
+      height: 32px;
+      border-top: 1px solid #e6e9f0;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-size: 12px;
+      color: #131722;
+      user-select: none;
+    }
+    .tv-footer-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .tv-tf {
+      color: #787b86;
+      font-weight: 500;
+    }
+    .tv-tf.active {
+      color: #131722;
+      font-weight: 700;
+    }
+    .tv-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #f3f5f8;
+      color: #5d606b;
+    }
+    .tv-status-pill.live {
+      background: #e6f6f2;
+      color: #089981;
+    }
+    .tv-status-pill.paused {
+      background: #fff1f2;
+      color: #f23645;
+    }
+    .tv-footer-right {
+      font-variant-numeric: tabular-nums;
+      color: #131722;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <main class="tv-shell">
+    <section class="tv-stage" aria-label="Свічний графік торгів">
+      <div id="tv-chart"></div>
+
+      <div class="tv-legend">
+        <div class="tv-row-title">
+          <span class="tv-symbol-badge">
+            <span class="tv-dot" aria-hidden="true">F</span>
+            <span id="pair-title">FOCUS SYNDICATE / FD · 1с · EXCHANGE</span>
+          </span>
+          <span class="tv-ohlc">
+            <span>ОТКР<strong id="ohlc-o">1.000</strong></span>
+            <span>МАКС<strong id="ohlc-h">1.000</strong></span>
+            <span>МИН<strong id="ohlc-l">1.000</strong></span>
+            <span>ЗАКР<strong id="ohlc-c">1.000</strong></span>
+            <strong id="ohlc-chg" class="up">+0.000 (+0.00%)</strong>
+          </span>
+        </div>
+
+        <div class="tv-quotes">
+          <div class="tv-pill tv-pill-sell">
+            <span class="tv-pill-price" id="quote-sell">0.999</span>
+            <span class="tv-pill-label">SHORT</span>
+          </div>
+          <span class="tv-spread" id="quote-spread">0.002</span>
+          <div class="tv-pill tv-pill-buy">
+            <span class="tv-pill-price" id="quote-buy">1.001</span>
+            <span class="tv-pill-label">LONG</span>
+          </div>
+        </div>
+
+        <div class="tv-volume-line">
+          <span>Обсяг · FD</span>
+          <strong id="vol-value" class="up">0 K</strong>
+        </div>
+      </div>
+
+      <div class="tv-watermark">
+        <span class="tv-watermark-mark">TV</span>
+        <span>FocusView</span>
+      </div>
+    </section>
+
+    <footer class="tv-footer">
+      <div class="tv-footer-left">
+        <span class="tv-tf active">1с</span>
+        <span class="tv-tf">5с</span>
+        <span class="tv-tf">15с</span>
+        <span class="tv-tf">1м</span>
+        <span class="tv-tf">Все</span>
+        <span id="status-badge" class="tv-status-pill">ОЧІКУВАННЯ ПІТЧУ</span>
+      </div>
+      <div class="tv-footer-right" id="clock-utc">--:--:-- UTC+2</div>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const container = document.getElementById("tv-chart");
+      const chart = LightweightCharts.createChart(container, {
+        layout: {
+          background: { type: "solid", color: "#ffffff" },
+          textColor: "#131722",
+          fontSize: 11,
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif',
+        },
+        grid: {
+          vertLines: { color: "#e6e9f0", style: LightweightCharts.LineStyle.Dotted },
+          horzLines: { color: "#e6e9f0", style: LightweightCharts.LineStyle.Dotted },
+        },
+        rightPriceScale: {
+          borderColor: "#e6e9f0",
+          scaleMargins: { top: 0.14, bottom: 0.24 },
+        },
+        timeScale: {
+          borderColor: "#e6e9f0",
+          timeVisible: true,
+          secondsVisible: true,
+          rightOffset: 6,
+          barSpacing: 9,
+        },
+        crosshair: {
+          mode: LightweightCharts.CrosshairMode.Normal,
+          vertLine: { color: "#9598a1", style: LightweightCharts.LineStyle.Dashed },
+          horzLine: { color: "#9598a1", style: LightweightCharts.LineStyle.Dashed },
+        },
+      });
+
+      const candleSeries = chart.addCandlestickSeries({
+        upColor: "#089981",
+        downColor: "#f23645",
+        borderUpColor: "#089981",
+        borderDownColor: "#f23645",
+        wickUpColor: "#089981",
+        wickDownColor: "#f23645",
+        priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+      });
+
+      const volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: "volume" },
+        priceScaleId: "",
+      });
+      chart.priceScale("").applyOptions({
+        scaleMargins: { top: 0.78, bottom: 0 },
+      });
+
+      const els = {
+        title: document.getElementById("pair-title"),
+        o: document.getElementById("ohlc-o"),
+        h: document.getElementById("ohlc-h"),
+        l: document.getElementById("ohlc-l"),
+        c: document.getElementById("ohlc-c"),
+        chg: document.getElementById("ohlc-chg"),
+        sell: document.getElementById("quote-sell"),
+        buy: document.getElementById("quote-buy"),
+        spread: document.getElementById("quote-spread"),
+        vol: document.getElementById("vol-value"),
+        badge: document.getElementById("status-badge"),
+        clock: document.getElementById("clock-utc"),
+      };
+
+      let activePitchId = null;
+      let startPrice = 1.0;
+
+      function fmtVol(v) {
+        if (v >= 1_000_000) return (v / 1_000_000).toFixed(2) + " M";
+        if (v >= 1_000) return (v / 1_000).toFixed(1) + " K";
+        return String(Math.round(v));
+      }
+
+      function updateLegend(candle, openBaseline) {
+        if (!candle) return;
+        const o = Number(candle.open);
+        const h = Number(candle.high);
+        const l = Number(candle.low);
+        const c = Number(candle.close);
+        const vol = Number(candle.volume || 0);
+        const isUp = c >= o;
+        const cls = isUp ? "up" : "down";
+
+        const base = openBaseline || 1.0;
+        const diff = c - base;
+        const pct = base > 0 ? (diff / base) * 100 : 0;
+
+        els.o.textContent = o.toFixed(3);
+        els.h.textContent = h.toFixed(3);
+        els.l.textContent = l.toFixed(3);
+        els.c.textContent = c.toFixed(3);
+        els.o.className = cls;
+        els.h.className = cls;
+        els.l.className = cls;
+        els.c.className = cls;
+
+        els.chg.textContent = `${diff >= 0 ? "+" : ""}${diff.toFixed(3)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
+        els.chg.className = diff >= 0 ? "up" : "down";
+
+        els.sell.textContent = Math.max(0.05, c - 0.001).toFixed(3);
+        els.buy.textContent = (c + 0.001).toFixed(3);
+        els.spread.textContent = "0.002";
+
+        els.vol.textContent = fmtVol(vol);
+        els.vol.className = cls;
+      }
+
+      function updateStatus(pitch, state) {
+        const phase = state ? state.phase : "LOBBY";
+        if (!pitch) {
+          els.badge.textContent = phase === "PRE_MARKET_LOCK" ? "⏳ СКОРО ТОРГИ" : "ОЧІКУВАННЯ ПІТЧУ";
+          els.badge.className = "tv-status-pill";
+          return;
+        }
+        if (pitch.status === "RUNNING") {
+          els.badge.textContent = "● LIVE 1с";
+          els.badge.className = "tv-status-pill live";
+        } else if (pitch.status === "PAUSED") {
+          els.badge.textContent = "⏸ ЗУПИНЕНО";
+          els.badge.className = "tv-status-pill paused";
+        } else {
+          els.badge.textContent = "ЗАВЕРШЕНО";
+          els.badge.className = "tv-status-pill";
+        }
+      }
+
+      function applyFullSnapshot(msg) {
+        const pitch = msg.pitch;
+        const state = msg.state;
+        updateStatus(pitch, state);
+
+        if (!pitch) {
+          activePitchId = null;
+          els.title.textContent = "FOCUS SYNDICATE / FD · 1с · EXCHANGE";
+          const nowTs = Math.floor(Date.now() / 1000);
+          const seed = { time: nowTs, open: 1.0, high: 1.0, low: 1.0, close: 1.0 };
+          candleSeries.setData([seed]);
+          volumeSeries.setData([{ time: nowTs, value: 0, color: "rgba(8, 153, 129, 0.35)" }]);
+          updateLegend({ ...seed, volume: 0 }, 1.0);
+          return;
+        }
+
+        const synName = pitch.syndicate_name || ("Team " + pitch.syndicate_id);
+        const spkName = pitch.speaker_name || "";
+        els.title.textContent = spkName
+          ? `${synName} (${spkName}) / FD · 1с · SYNDICATE`
+          : `${synName} / FD · 1с · SYNDICATE`;
+
+        startPrice = Number(pitch.start_price || 1.0);
+        const rawCandles = Array.isArray(msg.candles) ? msg.candles : [];
+        const dedupMap = new Map();
+        for (const c of rawCandles) {
+          dedupMap.set(Number(c.time), c);
+        }
+        const sorted = Array.from(dedupMap.values()).sort((a, b) => Number(a.time) - Number(b.time));
+
+        const resetChart = activePitchId !== pitch.id || msg.type === "pitch_started";
+        activePitchId = pitch.id;
+
+        if (sorted.length > 0) {
+          const cData = sorted.map((c) => ({
+            time: Number(c.time),
+            open: Number(c.open),
+            high: Number(c.high),
+            low: Number(c.low),
+            close: Number(c.close),
+          }));
+          const vData = sorted.map((c) => ({
+            time: Number(c.time),
+            value: Number(c.volume || 0),
+            color: Number(c.close) >= Number(c.open)
+              ? "rgba(8, 153, 129, 0.35)"
+              : "rgba(242, 54, 69, 0.35)",
+          }));
+          candleSeries.setData(cData);
+          volumeSeries.setData(vData);
+          if (resetChart) {
+            chart.timeScale().fitContent();
+          }
+          updateLegend(sorted[sorted.length - 1], startPrice);
+        }
+      }
+
+      function applyTick(msg) {
+        if (!msg.candle || !msg.pitch_id) return;
+        if (activePitchId !== null && msg.pitch_id !== activePitchId) {
+          fetchState();
+          return;
+        }
+        activePitchId = msg.pitch_id;
+        const c = msg.candle;
+        const bar = {
+          time: Number(c.time),
+          open: Number(c.open),
+          high: Number(c.high),
+          low: Number(c.low),
+          close: Number(c.close),
+        };
+        candleSeries.update(bar);
+        volumeSeries.update({
+          time: bar.time,
+          value: Number(c.volume || 0),
+          color: bar.close >= bar.open ? "rgba(8, 153, 129, 0.35)" : "rgba(242, 54, 69, 0.35)",
+        });
+        updateLegend(c, startPrice);
+      }
+
+      async function fetchState() {
+        try {
+          const res = await fetch("/api/state");
+          if (res.ok) {
+            const snap = await res.json();
+            applyFullSnapshot(snap);
+          }
+        } catch (_err) {
+          // retry on next interval / ws reconnect
+        }
+      }
+
+      function connectWs() {
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${location.host}/ws`);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === "candle_tick") {
+              applyTick(msg);
+            } else if (msg.state || msg.pitch !== undefined) {
+              applyFullSnapshot(msg);
+            }
+          } catch (_err) {
+            // ignore malformed frame
+          }
+        };
+        ws.onclose = () => {
+          setTimeout(connectWs, 1500);
+        };
+      }
+
+      function updateClock() {
+        try {
+          const formatted = new Intl.DateTimeFormat("uk-UA", {
+            timeZone: "Europe/Kyiv",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+          }).format(new Date());
+          els.clock.textContent = `${formatted} UTC+2`;
+        } catch (_err) {
+          els.clock.textContent = new Date().toTimeString().slice(0, 8);
+        }
+      }
+
+      new ResizeObserver(() => {
+        chart.applyOptions({
+          width: container.clientWidth,
+          height: container.clientHeight,
+        });
+      }).observe(container);
+
+      updateClock();
+      setInterval(updateClock, 1000);
+      fetchState();
+      connectWs();
+    })();
+  </script>
+</body>
+</html>

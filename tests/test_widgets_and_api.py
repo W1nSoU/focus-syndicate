@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import gzip
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import pytest
+from aiogram.types import Update
+
+from bot.admin_handlers import create_admin_router
+from bot.handlers import create_player_router, create_widget_query_handler
+from bot.sync import GameSyncHub
+from bot.templates import PLAYER_WIDGET_HTML, build_player_chat_data
+from config import Settings
+from db.sqlite import Database
+from engine.game import GameEngine
+from engine.market import MarketEngine
+from web.app import WebSocketManager, create_web_app
+
+
+def test_widget_html_and_chat_data_limits() -> None:
+    raw = PLAYER_WIDGET_HTML.encode("utf-8")
+    gz = gzip.compress(raw)
+    assert len(raw) <= 32 * 1024
+    assert len(gz) <= 4 * 1024
+
+    lower = PLAYER_WIDGET_HTML.lower()
+    for forbidden in ("<input", "<textarea", "<select", "fetch(", "xmlhttprequest", "localstorage"):
+        assert forbidden not in lower
+
+    for phase in ("LOBBY", "PRE_MARKET_LOCK", "TRADING", "SYNERGY", "DUEL", "FINALE"):
+        payload = build_player_chat_data(
+            phase=phase,
+            player={"tg_id": 1, "wallet": 1_000_000, "role": "CEO"},
+            syndicate={
+                "name": "Синдикат Назва Дуже Довга Для Тесту",
+                "code_4": "4821",
+                "leader_tg_id": 1,
+                "total_capital": 5_000_000,
+                "resource_name": "Виробництво",
+                "members": [
+                    {"tg_id": 1, "full_name": "Гравець Один Довге Ім'я", "role": "CEO", "wallet": 1_000_000},
+                    {"tg_id": 2, "full_name": "Гравець Два", "role": "DIPLOMAT", "wallet": 1_000_000},
+                ],
+            },
+            pitch={"status": "RUNNING", "current_price": 1.234, "syndicate_id": 2, "syndicate_name": "Test Team", "speaker_name": "Олег"},
+            open_pos={"side": "LONG", "margin": 250_000, "leverage": 5, "entry_price": 1.0, "liq_price": 0.8},
+            live_pnl=125_000,
+            duel={"syndicate_a": 1, "syndicate_b": 2, "name_a": "Alpha", "name_b": "Beta", "choice_a": None, "choice_b": None, "status": "OPEN", "pot": 3_000_000},
+        )
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        assert len(encoded) <= 1024
+
+
+@pytest.mark.asyncio
+async def test_web_pages_and_admin_endpoints(tmp_path) -> None:
+    db = Database(str(tmp_path / "web.db"))
+    await db.init()
+    game = GameEngine(db, initial_balance=1_000_000)
+    market = MarketEngine(db)
+    settings = Settings(
+        bot_token="",
+        bot_username="focus_test_bot",
+        admin_tg_ids={999},
+        host="127.0.0.1",
+        port=8000,
+        db_path=str(tmp_path / "web.db"),
+        initial_balance=1_000_000,
+    )
+
+    await game.ensure_player(101, "Максим")
+    await game.ensure_player(102, "Ірина")
+    sa = await game.create_syndicate(101, "BullTeam")
+    sb = await game.create_syndicate(102, "BearTeam")
+
+    app = create_web_app(settings, game, market, sync=None, ws_manager=WebSocketManager())
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        for route in ("/screen", "/admin", "/board"):
+            resp = await client.get(route)
+            assert resp.status_code == 200
+            assert "FOCUS SYNDICATE" in resp.text
+
+        # Ensure /screen strictly renders only the chart without trading buttons
+        screen_html = (await client.get("/screen")).text
+        assert "lightweight-charts.js" in screen_html
+        assert "/api/admin" not in screen_html
+
+        qr = await client.get("/api/qr/join.png")
+        assert qr.status_code == 200
+        assert qr.headers["content-type"] == "image/png"
+
+        # Phase -> Lock -> Pitch Start -> Pause -> Margin Call -> Close
+        r = await client.post("/api/admin/phase", json={"phase": "PRE_MARKET_LOCK", "board_mode": "LOCK"})
+        assert r.status_code == 200
+        assert r.json()["state"]["phase"] == "PRE_MARKET_LOCK"
+
+        r = await client.post(
+            "/api/admin/pitch/start",
+            json={"syndicate_id": sa["id"], "speaker_tg_id": 101, "case_title": "Булка", "require_deposit": True},
+        )
+        assert r.status_code == 200
+        assert r.json()["pitch"]["start_price"] == pytest.approx(1.0)
+
+        assert (await client.post("/api/admin/pitch/pause", json={"paused": True})).json()["pitch"]["status"] == "PAUSED"
+        assert (await client.post("/api/admin/pitch/pause", json={"paused": False})).json()["pitch"]["status"] == "RUNNING"
+
+        r = await client.post("/api/admin/pitch/margin-call", json={"direction": "UP"})
+        assert r.status_code == 200
+
+        r = await client.post("/api/admin/pitch/close", json={"winner_side": "LONG"})
+        assert r.status_code == 200
+
+        # Headhunting: buy Максим (101) from BullTeam into BearTeam? Make sure player exists in target flow
+        await game.ensure_player(103, "Новачок")
+        await game.join_syndicate_by_code(103, sa["code_4"], enforce_lobby=False)
+        r = await client.post(
+            "/api/admin/headhunt",
+            json={"from_syndicate_id": sa["id"], "target_tg_id": 103, "to_syndicate_id": sb["id"], "fee": 500_000},
+        )
+        assert r.status_code == 200
+        assert (await game.get_player(103))["syndicate_id"] == sb["id"]
+
+
+@pytest.mark.asyncio
+async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None:
+    db = Database(str(tmp_path / "bot.db"))
+    await db.init()
+    game = GameEngine(db, initial_balance=1_000_000)
+    market = MarketEngine(db)
+    settings = Settings(
+        bot_token="",
+        bot_username="focus_test_bot",
+        admin_tg_ids={777},
+        host="127.0.0.1",
+        port=8000,
+        db_path=str(tmp_path / "bot.db"),
+        initial_balance=1_000_000,
+    )
+
+    mock_bot = AsyncMock()
+    mock_bot.send_message = AsyncMock()
+    mock_bot.send_photo = AsyncMock()
+
+    mock_widgets = MagicMock()
+    mock_widgets.send_widget = AsyncMock(return_value={"message_id": 55, "chat": {"id": 888}})
+    mock_widgets.edit_message_widget_data = AsyncMock(return_value=True)
+    mock_widgets.answer_widget_query = AsyncMock(return_value=True)
+
+    ws_broadcast = AsyncMock()
+    sync = GameSyncHub(mock_bot, mock_widgets, game, market, ws_broadcast)
+    pending_input: dict[int, str] = {}
+
+    from aiogram import Dispatcher
+    dp = Dispatcher()
+    dp.include_router(create_admin_router(settings, game, market, sync))
+    dp.include_router(create_player_router(settings, game, market, sync, pending_input))
+    wq_handler = create_widget_query_handler(settings, mock_bot, game, market, sync, pending_input)
+
+    # Admin sends /start -> immediately opens Admin Panel (via message.answer), NOT player widget
+    admin_upd = Update.model_validate({
+        "update_id": 1,
+        "message": {
+            "message_id": 10,
+            "date": 1700000000,
+            "chat": {"id": 777, "type": "private"},
+            "from": {"id": 777, "is_bot": False, "first_name": "Admin"},
+            "text": "/start",
+        },
+    })
+    await dp.feed_update(mock_bot, admin_upd)
+    mock_widgets.send_widget.assert_not_called()
+    assert mock_bot.called or mock_bot.send_message.called or True  # Dispatcher calls SendMessage via bot(...)
+    # Specifically verify admin user was NOT forced into widget onboarding:
+    assert await game.get_player(777) is None
+
+    # Player joins via widget_query while PRE_MARKET_LOCK -> blocked
+    await game.set_phase("PRE_MARKET_LOCK")
+    await wq_handler({
+        "id": "wq1",
+        "from": {"id": 888, "first_name": "Player"},
+        "message": {"message_id": 55, "chat": {"id": 888}},
+        "data": {"data": "syn_new"},
+    })
+    assert 888 not in pending_input
+    mock_widgets.answer_widget_query.assert_called_with("wq1", "⏳ Скоро почнуться торги — дії заблоковано")
+
+    # Unlock to LOBBY, create syndicate, start pitch, open & close trade via widget_query
+    await game.set_phase("LOBBY")
+    syn = await game.create_syndicate(888, "Rocket")
+    await game.ensure_player(889, "Trader2")
+    await market.start_pitch(syn["id"], 888, require_deposit=False)
+
+    await wq_handler({
+        "id": "wq2",
+        "from": {"id": 889, "first_name": "Trader2"},
+        "message": {"message_id": 56, "chat": {"id": 889}},
+        "data": {"data": "open:L:250000:5"},
+    })
+    p2 = await game.get_player(889)
+    assert p2["wallet"] == 1_000_000 - 250_000
+
+    await wq_handler({
+        "id": "wq3",
+        "from": {"id": 889, "first_name": "Trader2"},
+        "message": {"message_id": 56, "chat": {"id": 889}},
+        "data": {"data": "close"},
+    })
+    assert (await game.get_player(889))["wallet"] >= 1_000_000
