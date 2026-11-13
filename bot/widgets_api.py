@@ -66,8 +66,11 @@ class BotWidgetsClient:
         chat_id: int,
         html: str,
         chat_data: dict[str, Any] | str = "",
-        width: int = 0,
-        height: int = 0,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        allow_queries: bool = True,
+        caption: str = "",
+        parse_mode: str = "HTML",
     ) -> dict[str, Any]:
         serialized = chat_data if isinstance(chat_data, str) else json.dumps(chat_data, ensure_ascii=False, separators=(",", ":"))
         if len(serialized.encode("utf-8")) > 1024:
@@ -75,9 +78,16 @@ class BotWidgetsClient:
         payload: dict[str, Any] = {
             "chat_id": chat_id,
             "html": html,
-            "width": width,
-            "height": height,
+            "allow_queries": allow_queries,
         }
+        if width is not None and width > 0:
+            payload["width"] = max(200, int(width))
+        if height is not None and height > 0:
+            payload["height"] = max(50, min(600, int(height)))
+        if caption:
+            payload["caption"] = caption[:1024]
+            if parse_mode:
+                payload["parse_mode"] = parse_mode
         if serialized:
             payload["chat_data"] = serialized
         res = await self.call("sendWidget", payload)

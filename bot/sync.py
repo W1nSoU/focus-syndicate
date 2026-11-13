@@ -133,6 +133,8 @@ class GameSyncHub:
                     chat_id=tg_id,
                     html=PLAYER_WIDGET_HTML,
                     chat_data=chat_data,
+                    allow_queries=True,
+                    caption="💼 <b>FOCUS SYNDICATE</b> — інтерактивний термінал (якщо віджет не відображається, оновіть Telegram або введіть /legacy)",
                 )
                 await self.game.set_player_widget_msg(tg_id, tg_id, int(msg["message_id"]), "terminal")
                 return

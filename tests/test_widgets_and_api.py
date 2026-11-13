@@ -12,7 +12,7 @@ from aiogram.types import Update
 from bot.admin_handlers import create_admin_router
 from bot.handlers import create_player_router, create_widget_query_handler
 from bot.sync import GameSyncHub
-from bot.templates import PLAYER_WIDGET_HTML, build_player_chat_data
+from bot.templates import PLAYER_WIDGET_HTML, build_player_chat_data, get_widget_zlib_size
 from config import Settings
 from db.sqlite import Database
 from engine.game import GameEngine
@@ -25,6 +25,7 @@ def test_widget_html_and_chat_data_limits() -> None:
     gz = gzip.compress(raw)
     assert len(raw) <= 32 * 1024
     assert len(gz) <= 4 * 1024
+    assert get_widget_zlib_size() <= 4 * 1024
 
     lower = PLAYER_WIDGET_HTML.lower()
     for forbidden in ("<input", "<textarea", "<select", "fetch(", "xmlhttprequest", "localstorage"):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import zlib
 from typing import Any
 
 # Ultra-compact single-file HTML Widget for Telegram Bot API 10.4 (< 4KB gzipped, no <input>/<select>).
@@ -109,11 +110,16 @@ function render(){
 function load(){try{D=JSON.parse((T&&T.chatData)||'{}');}catch(e){D={};}render();}
 if(T&&T.onEvent){T.onEvent('chatDataChanged',load);}
 load();
+if(T&&T.ready){T.ready();}
 </script></body></html>"""
 
 
 def get_widget_gzip_size() -> int:
     return len(gzip.compress(PLAYER_WIDGET_HTML.encode("utf-8"), compresslevel=9))
+
+
+def get_widget_zlib_size() -> int:
+    return len(zlib.compress(PLAYER_WIDGET_HTML.encode("utf-8"), level=9))
 
 
 def build_player_chat_data(
