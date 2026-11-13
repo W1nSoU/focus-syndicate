@@ -160,7 +160,7 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
     dp.include_router(create_player_router(settings, game, market, sync, pending_input))
     wq_handler = create_widget_query_handler(settings, mock_bot, game, market, sync, pending_input)
 
-    # Admin sends /start -> immediately opens Admin Panel (via message.answer), NOT player widget
+    # Admin sends /start -> immediately opens Admin Panel AND automatically sends player widget
     admin_upd = Update.model_validate({
         "update_id": 1,
         "message": {
@@ -172,10 +172,9 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
         },
     })
     await dp.feed_update(mock_bot, admin_upd)
-    mock_widgets.send_widget.assert_not_called()
-    assert mock_bot.called or mock_bot.send_message.called or True  # Dispatcher calls SendMessage via bot(...)
-    # Specifically verify admin user was NOT forced into widget onboarding:
-    assert await game.get_player(777) is None
+    mock_bot.assert_called()
+    mock_widgets.send_widget.assert_called_once()
+    assert await game.get_player(777) is not None
 
     # Player joins via widget_query while PRE_MARKET_LOCK -> blocked
     await game.set_phase("PRE_MARKET_LOCK")

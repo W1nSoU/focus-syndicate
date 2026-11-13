@@ -294,9 +294,11 @@ def create_player_router(
         full_name = message.from_user.full_name or f"Гравець {tg_id}"
         username = message.from_user.username or ""
 
-        # Admin always gets the Admin Panel immediately on /start (unless scanning syn_/ally_ QR)
+        # Admin gets the Admin Panel immediately on /start plus their test player widget
         if tg_id in settings.admin_tg_ids and not payload.startswith(("syn_", "ally_")):
             await send_admin_dashboard(message, game, market, edit=False)
+            await game.ensure_player(tg_id, full_name, username)
+            await sync.send_or_refresh_widget(tg_id, force_new_message=True)
             return
 
         await game.ensure_player(tg_id, full_name, username)
