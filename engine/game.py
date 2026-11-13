@@ -80,6 +80,39 @@ class GameEngine:
             player = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = ?", (tg_id,))
             return player, True  # type: ignore[return-value]
 
+    async def ensure_test_syndicate(self) -> dict[str, Any]:
+        """Idempotently creates the default test syndicate 'Тест' (code 0000) and speaker 'Тест'."""
+        now = time.time()
+        async with self.db.tx() as db:
+            existing = await fetchone_dict(
+                db, "SELECT * FROM syndicates WHERE lower(name) = 'тест' OR code_4 = '0000'"
+            )
+            if existing:
+                return existing
+
+            speaker = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = -1")
+            if not speaker:
+                await db.execute(
+                    """
+                    INSERT INTO players (tg_id, username, full_name, wallet, role, created_at)
+                    VALUES (-1, 'test_speaker', 'Тест', ?, 'CEO', ?)
+                    """,
+                    (self.initial_balance, now),
+                )
+            cur = await db.execute(
+                """
+                INSERT INTO syndicates (name, code_4, leader_tg_id, resource_name, synergy_token, created_at)
+                VALUES ('Тест', '0000', -1, ?, 'TEST01', ?)
+                """,
+                (SYNERGY_RESOURCES[0], now),
+            )
+            syn_id = cur.lastrowid
+            await db.execute(
+                "UPDATE players SET syndicate_id = ?, role = 'CEO' WHERE tg_id = -1",
+                (syn_id,),
+            )
+            return await fetchone_dict(db, "SELECT * FROM syndicates WHERE id = ?", (syn_id,))  # type: ignore[return-value]
+
     async def get_player(self, tg_id: int) -> Optional[dict[str, Any]]:
         async with self.db.connect() as db:
             return await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = ?", (tg_id,))

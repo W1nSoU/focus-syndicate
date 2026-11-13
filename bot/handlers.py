@@ -36,7 +36,7 @@ def make_deep_link(bot_username: str, payload: str) -> str:
 async def notify_liquidations(bot: Bot, liquidated: list[dict[str, Any]]) -> None:
     for item in liquidated:
         tg_id = item.get("tg_id")
-        if not tg_id:
+        if not tg_id or int(tg_id) <= 0:
             continue
         side = item.get("side", "")
         lev = item.get("leverage", 1)
