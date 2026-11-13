@@ -44,7 +44,10 @@ def build_admin_keyboard(phase: str, pitch_status: str = "") -> InlineKeyboardMa
             InlineKeyboardButton(text="🏆 Фінальний Лідерборд", callback_data="adm:phase:FINALE"),
             InlineKeyboardButton(text="👤 Тест гравця", callback_data="adm:as_player"),
         ],
-        [InlineKeyboardButton(text="🔄 Оновити статус", callback_data="adm:home")],
+        [
+            InlineKeyboardButton(text="🧪 Додати Тест-синдикат", callback_data="adm:seed_test"),
+            InlineKeyboardButton(text="🔄 Оновити статус", callback_data="adm:home"),
+        ],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -342,6 +345,16 @@ def create_admin_router(
         await sync.broadcast_web_snapshot("duel_resolved", {"duel_result": res})
         await send_admin_dashboard(cb, game, market, edit=True)
         await cb.answer(f"🎭 Результат: {res['outcome']}")
+
+    @router.callback_query(F.data == "adm:seed_test")
+    async def cb_seed_test(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        await game.ensure_test_fixture()
+        await sync.broadcast_all_widgets()
+        await sync.broadcast_web_snapshot("test_seeded")
+        await send_admin_dashboard(cb, game, market, edit=True)
+        await cb.answer("✅ Синдикат «Тест» (0000) і «Спікер Тест» готові")
 
     @router.callback_query(F.data == "adm:as_player")
     async def cb_as_player(cb: CallbackQuery) -> None:

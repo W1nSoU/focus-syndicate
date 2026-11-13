@@ -36,7 +36,7 @@ def make_deep_link(bot_username: str, payload: str) -> str:
 async def notify_liquidations(bot: Bot, liquidated: list[dict[str, Any]]) -> None:
     for item in liquidated:
         tg_id = item.get("tg_id")
-        if not tg_id or int(tg_id) <= 0:
+        if not tg_id:
             continue
         side = item.get("side", "")
         lev = item.get("leverage", 1)
@@ -220,6 +220,18 @@ def create_widget_query_handler(
             if cmd.startswith("open:"):
                 _, msg = await _handle_trade_open(tg_id, cmd.split(":"), bot, market, sync)
                 await sync.widgets.answer_widget_query(query_id, msg)
+                return
+
+            if cmd.startswith("ask_amt:"):
+                _, sd, lv = cmd.split(":", 2)
+                pending_input[tg_id] = f"custom_trade:{sd}:{lv}"
+                side_lbl = "LONG" if sd == "L" else "SHORT"
+                await bot.send_message(
+                    tg_id,
+                    f"💵 Введіть у чат суму маржі в FD для <b>{side_lbl} x{lv}</b> (наприклад <code>150000</code>):",
+                    parse_mode="HTML",
+                )
+                await sync.widgets.answer_widget_query(query_id, "Введіть суму в чаті")
                 return
 
             if cmd == "close":
@@ -431,6 +443,15 @@ def create_player_router(
                 )
                 await sync.broadcast_all_widgets()
                 await sync.broadcast_web_snapshot("synergy_connected")
+
+            elif mode.startswith("custom_trade:"):
+                _, sd, lv = mode.split(":", 2)
+                clean_num = text.replace(" ", "").replace(",", "")
+                if not clean_num.isdigit() or int(clean_num) <= 0:
+                    raise ValueError("Введіть додатне ціле число (наприклад 150000)")
+                _, msg = await _handle_trade_open(tg_id, ["open", sd, clean_num, lv], message.bot, market, sync)
+                pending_input.pop(tg_id, None)
+                await message.answer(f"✅ {msg}")
         except Exception as exc:
             await message.answer(f"⚠️ {exc}\nСпробуйте ще раз або /cancel для скасування.")
 

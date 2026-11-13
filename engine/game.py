@@ -26,6 +26,8 @@ HEADHUNT_FEE = 1_500_000
 
 VALID_ROLES = ("CEO", "DIPLOMAT", "ANALYST", "MEMBER")
 DUEL_PREDICTIONS = ("BOTH_SPLIT", "A_STEALS", "B_STEALS", "BOTH_STEAL")
+TEST_SPEAKER_TG_ID = 900_000_001
+TEST_SYNDICATE_CODE = "0000"
 
 
 class GameEngine:
@@ -79,39 +81,6 @@ class GameEngine:
             )
             player = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = ?", (tg_id,))
             return player, True  # type: ignore[return-value]
-
-    async def ensure_test_syndicate(self) -> dict[str, Any]:
-        """Idempotently creates the default test syndicate 'Тест' (code 0000) and speaker 'Тест'."""
-        now = time.time()
-        async with self.db.tx() as db:
-            existing = await fetchone_dict(
-                db, "SELECT * FROM syndicates WHERE lower(name) = 'тест' OR code_4 = '0000'"
-            )
-            if existing:
-                return existing
-
-            speaker = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = -1")
-            if not speaker:
-                await db.execute(
-                    """
-                    INSERT INTO players (tg_id, username, full_name, wallet, role, created_at)
-                    VALUES (-1, 'test_speaker', 'Тест', ?, 'CEO', ?)
-                    """,
-                    (self.initial_balance, now),
-                )
-            cur = await db.execute(
-                """
-                INSERT INTO syndicates (name, code_4, leader_tg_id, resource_name, synergy_token, created_at)
-                VALUES ('Тест', '0000', -1, ?, 'TEST01', ?)
-                """,
-                (SYNERGY_RESOURCES[0], now),
-            )
-            syn_id = cur.lastrowid
-            await db.execute(
-                "UPDATE players SET syndicate_id = ?, role = 'CEO' WHERE tg_id = -1",
-                (syn_id,),
-            )
-            return await fetchone_dict(db, "SELECT * FROM syndicates WHERE id = ?", (syn_id,))  # type: ignore[return-value]
 
     async def get_player(self, tg_id: int) -> Optional[dict[str, Any]]:
         async with self.db.connect() as db:
@@ -563,3 +532,39 @@ class GameEngine:
                 "to_syndicate": buyer["name"],
                 "fee": fee,
             }
+
+    async def ensure_test_fixture(self) -> dict[str, Any]:
+        """Idempotently creates synthetic syndicate 'Тест' (code 0000) and speaker 'Спікер Тест'."""
+        now = time.time()
+        async with self.db.tx() as db:
+            syn = await fetchone_dict(db, "SELECT * FROM syndicates WHERE code_4 = ? OR lower(name) = 'тест'", (TEST_SYNDICATE_CODE,))
+            speaker = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = ?", (TEST_SPEAKER_TG_ID,))
+            if not speaker:
+                await db.execute(
+                    """
+                    INSERT INTO players (tg_id, username, full_name, wallet, role, created_at)
+                    VALUES (?, 'test_speaker', 'Спікер Тест', ?, 'CEO', ?)
+                    """,
+                    (TEST_SPEAKER_TG_ID, self.initial_balance, now),
+                )
+            if not syn:
+                token = f"test_{secrets.token_hex(3)}"
+                cur = await db.execute(
+                    """
+                    INSERT INTO syndicates (name, code_4, leader_tg_id, resource_name, synergy_token, created_at)
+                    VALUES ('Тест', ?, ?, ?, ?, ?)
+                    """,
+                    (TEST_SYNDICATE_CODE, TEST_SPEAKER_TG_ID, SYNERGY_RESOURCES[0], token, now),
+                )
+                syn_id = cur.lastrowid
+                await db.execute(
+                    "UPDATE players SET syndicate_id = ?, role = 'CEO' WHERE tg_id = ?",
+                    (syn_id, TEST_SPEAKER_TG_ID),
+                )
+                syn = await fetchone_dict(db, "SELECT * FROM syndicates WHERE id = ?", (syn_id,))
+            else:
+                await db.execute(
+                    "UPDATE players SET syndicate_id = ?, role = 'CEO' WHERE tg_id = ? AND syndicate_id IS NULL",
+                    (syn["id"], TEST_SPEAKER_TG_ID),
+                )
+            return syn  # type: ignore[return-value]

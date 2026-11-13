@@ -104,7 +104,8 @@ async def run_app(settings: Settings, web_only: bool = False) -> None:
     await db.init()
 
     game = GameEngine(db, initial_balance=settings.initial_balance)
-    await game.ensure_test_syndicate()
+    if not await game.list_syndicates_with_totals():
+        await game.ensure_test_fixture()
     market = MarketEngine(db)
     ws_manager = WebSocketManager()
     stop_event = asyncio.Event()

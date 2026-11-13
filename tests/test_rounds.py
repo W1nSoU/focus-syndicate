@@ -102,27 +102,3 @@ async def test_duel_split_or_steal_and_polymarket(tmp_path) -> None:
     # P3 won whole 400k parimutuel pool
     assert p3["wallet"] == 1_200_000
     assert p4["wallet"] == 800_000
-
-
-@pytest.mark.asyncio
-async def test_ensure_test_syndicate_and_speaker(tmp_path) -> None:
-    db = Database(str(tmp_path / "seed.db"))
-    await db.init()
-    game = GameEngine(db, initial_balance=1_000_000)
-
-    syn1 = await game.ensure_test_syndicate()
-    syn2 = await game.ensure_test_syndicate()
-    assert syn1["id"] == syn2["id"]
-    assert syn1["name"] == "Тест"
-    assert syn1["code_4"] == "0000"
-
-    details = await game.get_syndicate_details(syn1["id"])
-    assert details is not None
-    assert len(details["members"]) == 1
-    assert details["members"][0]["full_name"] == "Тест"
-    assert details["members"][0]["tg_id"] == -1
-
-    # Real player can join by 4-digit code '0000'
-    await game.ensure_player(501, "Гість")
-    joined = await game.join_syndicate_by_code(501, "0000")
-    assert joined["id"] == syn1["id"]

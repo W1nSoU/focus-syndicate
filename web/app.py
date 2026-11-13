@@ -216,6 +216,12 @@ def create_web_app(
         await _sync_all("board_mode_changed")
         return {"ok": True, "state": updated}
 
+    @app.post("/api/admin/seed-test")
+    async def api_seed_test() -> dict[str, Any]:
+        syn = await game.ensure_test_fixture()
+        await _sync_all("test_seeded")
+        return {"ok": True, "syndicate": syn}
+
     @app.post("/api/admin/pitch/start")
     async def api_pitch_start(req: PitchStartReq) -> dict[str, Any]:
         try:

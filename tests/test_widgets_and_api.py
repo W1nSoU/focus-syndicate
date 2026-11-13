@@ -210,3 +210,35 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
         "data": {"data": "close"},
     })
     assert (await game.get_player(889))["wallet"] >= 1_000_000
+
+    # Custom amount via chat number input after tapping ✏️ in Bot API 10.4 widget
+    await wq_handler({
+        "id": "wq4",
+        "from": {"id": 889, "first_name": "Trader2"},
+        "message": {"message_id": 56, "chat": {"id": 889}},
+        "data": {"data": "ask_amt:S:3"},
+    })
+    assert pending_input.get(889) == "custom_trade:S:3"
+    wallet_before_custom = (await game.get_player(889))["wallet"]
+    num_upd = Update.model_validate({
+        "update_id": 2,
+        "message": {
+            "message_id": 11,
+            "date": 1700000010,
+            "chat": {"id": 889, "type": "private"},
+            "from": {"id": 889, "is_bot": False, "first_name": "Trader2"},
+            "text": "150000",
+        },
+    })
+    await dp.feed_update(mock_bot, num_upd)
+    assert 889 not in pending_input
+    assert (await game.get_player(889))["wallet"] == wallet_before_custom - 150_000
+
+    # Idempotent test fixture creation
+    test_syn1 = await game.ensure_test_fixture()
+    test_syn2 = await game.ensure_test_fixture()
+    assert test_syn1["id"] == test_syn2["id"]
+    assert test_syn1["name"] == "Тест"
+    assert test_syn1["code_4"] == "0000"
+    details = await game.get_syndicate_details(test_syn1["id"])
+    assert any(m["full_name"] == "Спікер Тест" for m in details["members"])

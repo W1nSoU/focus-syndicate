@@ -258,6 +258,7 @@
 
       <div class="btn-row">
         <button type="button" class="primary" id="btn-pitch-start">🚀 Почати торги (старт 1.000)</button>
+        <button type="button" id="btn-seed-test">🧪 Додати «Тест» + «Спікер Тест»</button>
       </div>
     </section>
 
@@ -531,6 +532,13 @@
           if (!syndicate_id || !speaker_tg_id) throw new Error("Оберіть команду і спікера");
           await postJson("/api/admin/pitch/start", { syndicate_id, speaker_tg_id, case_title, require_deposit });
           showToast("Торги відкрито! Графік стартував з 1.000");
+        } catch (e) { showToast(e.message, true); }
+      });
+
+      document.getElementById("btn-seed-test").addEventListener("click", async () => {
+        try {
+          await postJson("/api/admin/seed-test", {});
+          showToast("Тестовий синдикат «Тест» (0000) і «Спікер Тест» готові!");
         } catch (e) { showToast(e.message, true); }
       });
 
