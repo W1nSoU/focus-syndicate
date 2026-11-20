@@ -160,7 +160,7 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
     dp.include_router(create_player_router(settings, game, market, sync, pending_input))
     wq_handler = create_widget_query_handler(settings, mock_bot, game, market, sync, pending_input)
 
-    # Admin sends /start -> immediately opens Admin Panel AND automatically sends player widget
+    # Admin sends /start -> opens Admin Panel with "Гра" and "Налаштування" inline buttons
     admin_upd = Update.model_validate({
         "update_id": 1,
         "message": {
@@ -173,65 +173,55 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
     })
     await dp.feed_update(mock_bot, admin_upd)
     mock_bot.assert_called()
-    mock_widgets.send_widget.assert_called_once()
-    assert await game.get_player(777) is not None
+    # Admin must NOT be registered as a trading player on /start
+    assert await game.get_player(777) is None
 
-    # Player joins via widget_query while PRE_MARKET_LOCK -> blocked
-    await game.set_phase("PRE_MARKET_LOCK")
-    await wq_handler({
-        "id": "wq1",
-        "from": {"id": 888, "first_name": "Player"},
-        "message": {"message_id": 55, "chat": {"id": 888}},
-        "data": {"data": "syn_new"},
+    # Regular player sends /start -> receives Inline Menu & registers
+    await game.start_game()
+    player_upd = Update.model_validate({
+        "update_id": 2,
+        "message": {
+            "message_id": 11,
+            "date": 1700000001,
+            "chat": {"id": 888, "type": "private"},
+            "from": {"id": 888, "is_bot": False, "first_name": "Player"},
+            "text": "/start",
+        },
     })
-    assert 888 not in pending_input
-    mock_widgets.answer_widget_query.assert_called_with("wq1", "⏳ Скоро почнуться торги — дії заблоковано")
+    await dp.feed_update(mock_bot, player_upd)
+    assert await game.get_player(888) is not None
 
-    # Unlock to LOBBY, create syndicate, start pitch, open & close trade via widget_query
-    await game.set_phase("LOBBY")
+    # Create syndicate, start pitch, open & close trade via inline callbacks
     syn = await game.create_syndicate(888, "Rocket")
     await game.ensure_player(889, "Trader2")
     await market.start_pitch(syn["id"], 888, require_deposit=False)
 
-    await wq_handler({
-        "id": "wq2",
-        "from": {"id": 889, "first_name": "Trader2"},
-        "message": {"message_id": 56, "chat": {"id": 889}},
-        "data": {"data": "open:L:250000:5"},
+    open_cb = Update.model_validate({
+        "update_id": 3,
+        "callback_query": {
+            "id": "cb1",
+            "from": {"id": 889, "is_bot": False, "first_name": "Trader2"},
+            "chat_instance": "1",
+            "message": {"message_id": 20, "date": 1700000002, "chat": {"id": 889, "type": "private"}, "text": "Trade"},
+            "data": "pl:open:L:250000:5",
+        },
     })
+    await dp.feed_update(mock_bot, open_cb)
     p2 = await game.get_player(889)
     assert p2["wallet"] == 1_000_000 - 250_000
 
-    await wq_handler({
-        "id": "wq3",
-        "from": {"id": 889, "first_name": "Trader2"},
-        "message": {"message_id": 56, "chat": {"id": 889}},
-        "data": {"data": "close"},
-    })
-    assert (await game.get_player(889))["wallet"] >= 1_000_000
-
-    # Custom amount via chat number input after tapping ✏️ in Bot API 10.4 widget
-    await wq_handler({
-        "id": "wq4",
-        "from": {"id": 889, "first_name": "Trader2"},
-        "message": {"message_id": 56, "chat": {"id": 889}},
-        "data": {"data": "ask_amt:S:3"},
-    })
-    assert pending_input.get(889) == "custom_trade:S:3"
-    wallet_before_custom = (await game.get_player(889))["wallet"]
-    num_upd = Update.model_validate({
-        "update_id": 2,
-        "message": {
-            "message_id": 11,
-            "date": 1700000010,
-            "chat": {"id": 889, "type": "private"},
+    close_cb = Update.model_validate({
+        "update_id": 4,
+        "callback_query": {
+            "id": "cb2",
             "from": {"id": 889, "is_bot": False, "first_name": "Trader2"},
-            "text": "150000",
+            "chat_instance": "1",
+            "message": {"message_id": 20, "date": 1700000003, "chat": {"id": 889, "type": "private"}, "text": "Trade"},
+            "data": "pl:close",
         },
     })
-    await dp.feed_update(mock_bot, num_upd)
-    assert 889 not in pending_input
-    assert (await game.get_player(889))["wallet"] == wallet_before_custom - 150_000
+    await dp.feed_update(mock_bot, close_cb)
+    assert (await game.get_player(889))["wallet"] >= 1_000_000
 
     # Idempotent test fixture creation
     test_syn1 = await game.ensure_test_fixture()

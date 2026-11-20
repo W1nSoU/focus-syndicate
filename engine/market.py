@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import random
-import secrets
 import time
 from typing import Any, Literal, Optional
 
@@ -93,7 +92,6 @@ async def distribute_to_syndicate(
     share, rem = divmod(total_amount, n)
     now = time.time()
     affected: list[int] = []
-    # Give integer division remainder to speaker/CEO or first member
     rem_recipient = preferred_tg_id if preferred_tg_id in {m["tg_id"] for m in members} else None
     if rem_recipient is None:
         ceos = [m["tg_id"] for m in members if m["role"] == "CEO"]
@@ -156,7 +154,6 @@ async def deduct_from_syndicate(
             remaining -= take
             affected.append(m["tg_id"])
 
-    # Clean up any rounding dust
     if remaining > 0:
         for m in members:
             row = await fetchone_dict(db, "SELECT wallet FROM players WHERE tg_id = ?", (m["tg_id"],))
@@ -178,26 +175,29 @@ async def deduct_from_syndicate(
 class MarketEngine:
     """Manages 1s candlestick charts, isolated margin trades, liquidations, and Margin Calls."""
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, admin_tg_ids: Optional[set[int]] = None) -> None:
         self.db = db
+        self.admin_tg_ids: set[int] = set(admin_tg_ids or set())
+
+    async def _fetch_pitch(self, db: Any, pitch_id: int) -> Optional[dict[str, Any]]:
+        return await fetchone_dict(
+            db,
+            """
+            SELECT p.*, s.name AS syndicate_name, pl.full_name AS speaker_name, pl.username AS speaker_username
+            FROM pitch_sessions p
+            JOIN syndicates s ON s.id = p.syndicate_id
+            JOIN players pl ON pl.tg_id = p.speaker_tg_id
+            WHERE p.id = ?
+            """,
+            (pitch_id,),
+        )
 
     async def get_active_pitch(self) -> Optional[dict[str, Any]]:
         async with self.db.connect() as db:
             gs = await fetchone_dict(db, "SELECT * FROM game_state WHERE id = 1")
             if not gs or not gs["active_pitch_id"]:
                 return None
-            pitch = await fetchone_dict(
-                db,
-                """
-                SELECT p.*, s.name AS syndicate_name, pl.full_name AS speaker_name
-                FROM pitch_sessions p
-                JOIN syndicates s ON s.id = p.syndicate_id
-                JOIN players pl ON pl.tg_id = p.speaker_tg_id
-                WHERE p.id = ?
-                """,
-                (gs["active_pitch_id"],),
-            )
-            return pitch
+            return await self._fetch_pitch(db, int(gs["active_pitch_id"]))
 
     async def get_pitch_candles(self, pitch_id: int, limit: int = 300) -> list[dict[str, Any]]:
         async with self.db.connect() as db:
@@ -209,13 +209,18 @@ class MarketEngine:
             rows.reverse()
             return rows
 
-    async def start_pitch(
+    async def prepare_pitch(
         self,
         syndicate_id: int,
         speaker_tg_id: int,
         case_title: str = "",
-        require_deposit: bool = True,
+        stage: int = 1,
+        deposit_amount: Optional[int] = None,
+        duration_sec: int = 120,
+        is_duel: bool = False,
+        ticker_override: Optional[str] = None,
     ) -> dict[str, Any]:
+        """Step 1 of pitch launch: deducts deposit and resets chart to 1.000 in PAUSED state."""
         now = time.time()
         ts = int(now)
         async with self.db.tx() as db:
@@ -223,29 +228,43 @@ class MarketEngine:
             speaker = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = ?", (speaker_tg_id,))
             if not syn or not speaker:
                 raise ValueError("Команду або спікера не знайдено")
-            if speaker["syndicate_id"] != syndicate_id:
+            if not is_duel and speaker["syndicate_id"] != syndicate_id:
                 raise ValueError("Обраний спікер не належить до цієї команди")
 
-            # Close any dangling RUNNING/PAUSED pitch safely first if needed
-            gs = await fetchone_dict(db, "SELECT active_pitch_id FROM game_state WHERE id = 1")
+            gs = await fetchone_dict(db, "SELECT * FROM game_state WHERE id = 1")
             if gs and gs["active_pitch_id"]:
                 old = await fetchone_dict(db, "SELECT status FROM pitch_sessions WHERE id = ?", (gs["active_pitch_id"],))
-                if old and old["status"] in ("RUNNING", "PAUSED"):
-                    raise ValueError("Спочатку закрийте поточний пітч (LONG WIN або SHORT WIN)")
+                if old and old["status"] == "RUNNING":
+                    raise ValueError("Спочатку завершіть поточний активний спітч")
+
+            if deposit_amount is None:
+                deposit_amount = 0 if is_duel else int((gs or {}).get("pitch_deposit") or PITCH_DEPOSIT)
 
             deposit = 0
-            if require_deposit:
+            if deposit_amount > 0 and not is_duel:
                 deposit, _ = await deduct_from_syndicate(
-                    db, syndicate_id, PITCH_DEPOSIT, "pitch_deposit", strict=False
+                    db, syndicate_id, int(deposit_amount), "pitch_deposit", strict=False
                 )
 
+            effective_case = (case_title or "").strip() or (gs or {}).get("case_text", "")
             cur = await db.execute(
                 """
                 INSERT INTO pitch_sessions
-                (syndicate_id, speaker_tg_id, case_title, status, start_price, current_price, deposit_amount, created_at)
-                VALUES (?, ?, ?, 'RUNNING', ?, ?, ?, ?)
+                (syndicate_id, speaker_tg_id, case_title, stage, duration_sec, is_duel, status, start_price, current_price, deposit_amount, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'PAUSED', ?, ?, ?, ?)
                 """,
-                (syndicate_id, speaker_tg_id, case_title.strip(), START_PRICE, START_PRICE, deposit, now),
+                (
+                    syndicate_id,
+                    speaker_tg_id,
+                    effective_case,
+                    stage,
+                    duration_sec,
+                    1 if is_duel else 0,
+                    START_PRICE,
+                    START_PRICE,
+                    deposit,
+                    now,
+                ),
             )
             pitch_id = cur.lastrowid
             await db.execute(
@@ -253,21 +272,55 @@ class MarketEngine:
                 (pitch_id, ts, START_PRICE, START_PRICE, START_PRICE, START_PRICE),
             )
             await db.execute(
-                "UPDATE game_state SET phase = 'TRADING', active_pitch_id = ?, updated_at = ? WHERE id = 1",
+                "UPDATE game_state SET active_pitch_id = ?, board_mode = 'CHART', updated_at = ? WHERE id = 1",
                 (pitch_id, now),
             )
-            pitch = await fetchone_dict(
-                db,
-                """
-                SELECT p.*, s.name AS syndicate_name, pl.full_name AS speaker_name
-                FROM pitch_sessions p
-                JOIN syndicates s ON s.id = p.syndicate_id
-                JOIN players pl ON pl.tg_id = p.speaker_tg_id
-                WHERE p.id = ?
-                """,
-                (pitch_id,),
-            )
+            pitch = await self._fetch_pitch(db, int(pitch_id))
+            if ticker_override and pitch:
+                pitch["syndicate_name"] = ticker_override
             return pitch  # type: ignore[return-value]
+
+    async def confirm_pitch(self, pitch_id: Optional[int] = None) -> dict[str, Any]:
+        """Step 2 of pitch launch: activates RUNNING chart & TRADING phase."""
+        now = time.time()
+        async with self.db.tx() as db:
+            gs = await fetchone_dict(db, "SELECT active_pitch_id FROM game_state WHERE id = 1")
+            target_id = pitch_id or (gs["active_pitch_id"] if gs else None)
+            if not target_id:
+                raise ValueError("Немає підготовленого спітчу")
+            pitch = await fetchone_dict(db, "SELECT * FROM pitch_sessions WHERE id = ?", (target_id,))
+            if not pitch:
+                raise ValueError("Спітч не знайдено")
+            await db.execute(
+                "UPDATE pitch_sessions SET status = 'RUNNING', started_at = ? WHERE id = ?",
+                (now, target_id),
+            )
+            await db.execute(
+                "UPDATE game_state SET phase = 'TRADING', active_pitch_id = ?, board_mode = 'CHART', updated_at = ? WHERE id = 1",
+                (target_id, now),
+            )
+            return await self._fetch_pitch(db, int(target_id))  # type: ignore[return-value]
+
+    async def start_pitch(
+        self,
+        syndicate_id: int,
+        speaker_tg_id: int,
+        case_title: str = "",
+        require_deposit: bool = True,
+        stage: int = 1,
+        duration_sec: int = 120,
+    ) -> dict[str, Any]:
+        """Single-step helper (used by legacy API & tests): prepares and immediately confirms pitch."""
+        dep = None if require_deposit else 0
+        pitch = await self.prepare_pitch(
+            syndicate_id=syndicate_id,
+            speaker_tg_id=speaker_tg_id,
+            case_title=case_title,
+            stage=stage,
+            deposit_amount=dep,
+            duration_sec=duration_sec,
+        )
+        return await self.confirm_pitch(int(pitch["id"]))
 
     async def set_pitch_paused(self, paused: bool) -> Optional[dict[str, Any]]:
         async with self.db.tx() as db:
@@ -279,17 +332,7 @@ class MarketEngine:
                 return None
             new_status = "PAUSED" if paused else "RUNNING"
             await db.execute("UPDATE pitch_sessions SET status = ? WHERE id = ?", (new_status, pitch["id"]))
-            return await fetchone_dict(
-                db,
-                """
-                SELECT p.*, s.name AS syndicate_name, pl.full_name AS speaker_name
-                FROM pitch_sessions p
-                JOIN syndicates s ON s.id = p.syndicate_id
-                JOIN players pl ON pl.tg_id = p.speaker_tg_id
-                WHERE p.id = ?
-                """,
-                (pitch["id"],),
-            )
+            return await self._fetch_pitch(db, int(pitch["id"]))
 
     async def _liquidate_crossed_positions(
         self, db: Any, pitch_id: int, current_price: float, now: float
@@ -384,6 +427,8 @@ class MarketEngine:
         margin_spec: Any,
         leverage: int,
     ) -> dict[str, Any]:
+        if tg_id in self.admin_tg_ids:
+            raise ValueError("Адміністратор не бере участі в торгах")
         if side not in ("LONG", "SHORT"):
             raise ValueError("Невірний напрямок угоди")
         if leverage not in ALLOWED_LEVERAGES:
@@ -391,7 +436,7 @@ class MarketEngine:
 
         now = time.time()
         async with self.db.tx() as db:
-            gs = await fetchone_dict(db, "SELECT phase, active_pitch_id FROM game_state WHERE id = 1")
+            gs = await fetchone_dict(db, "SELECT phase, active_pitch_id, active_duel_id FROM game_state WHERE id = 1")
             if not gs or gs["phase"] != "TRADING" or not gs["active_pitch_id"]:
                 raise ValueError("Зараз торги не активні")
             pitch = await fetchone_dict(db, "SELECT * FROM pitch_sessions WHERE id = ?", (gs["active_pitch_id"],))
@@ -401,7 +446,13 @@ class MarketEngine:
             player = await fetchone_dict(db, "SELECT * FROM players WHERE tg_id = ?", (tg_id,))
             if not player:
                 raise ValueError("Гравця не знайдено")
-            if player["syndicate_id"] == pitch["syndicate_id"]:
+
+            if pitch["is_duel"]:
+                if gs["active_duel_id"]:
+                    duel = await fetchone_dict(db, "SELECT syndicate_a, syndicate_b FROM duel_sessions WHERE id = ?", (gs["active_duel_id"],))
+                    if duel and player["syndicate_id"] in (duel["syndicate_a"], duel["syndicate_b"]):
+                        raise ValueError("Команди-учасниці дуелі не ставлять на власну дуель")
+            elif player["syndicate_id"] is not None and player["syndicate_id"] == pitch["syndicate_id"]:
                 raise ValueError("Не можна торгувати на виступ власного Синдикату")
 
             existing = await fetchone_dict(
@@ -423,6 +474,12 @@ class MarketEngine:
             entry_price = float(pitch["current_price"])
             liq_price = compute_liquidation_price(side, entry_price, leverage)
 
+            prior_trade = await fetchone_dict(
+                db,
+                "SELECT 1 FROM positions WHERE pitch_id = ? AND tg_id = ? LIMIT 1",
+                (pitch["id"], tg_id),
+            )
+
             await db.execute("UPDATE players SET wallet = wallet - ? WHERE tg_id = ?", (margin, tg_id))
             await db.execute(
                 "INSERT INTO ledger (tg_id, syndicate_id, amount, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -438,17 +495,19 @@ class MarketEngine:
             )
             pos_id = cur.lastrowid
 
-            # 2% royalty to speaker syndicate from opened margin
-            royalty = int(round(margin * ROYALTY_RATE))
-            if royalty > 0:
-                await distribute_to_syndicate(
-                    db,
-                    pitch["syndicate_id"],
-                    royalty,
-                    "pitch_royalty_2pct",
-                    ref_id=str(pitch["id"]),
-                    preferred_tg_id=pitch["speaker_tg_id"],
-                )
+            # 2% royalty to speaker syndicate from opened margin (only once per player per pitch to prevent open/close farming)
+            royalty = 0
+            if not pitch["is_duel"] and not prior_trade:
+                royalty = int(round(margin * ROYALTY_RATE))
+                if royalty > 0:
+                    await distribute_to_syndicate(
+                        db,
+                        pitch["syndicate_id"],
+                        royalty,
+                        "pitch_royalty_2pct",
+                        ref_id=str(pitch["id"]),
+                        preferred_tg_id=pitch["speaker_tg_id"],
+                    )
 
             new_price = compute_price_impact(side, entry_price, margin, leverage, is_close=False)
             await db.execute(
@@ -472,6 +531,8 @@ class MarketEngine:
             }
 
     async def close_position(self, tg_id: int) -> dict[str, Any]:
+        if tg_id in self.admin_tg_ids:
+            raise ValueError("Адміністратор не бере участі в торгах")
         now = time.time()
         async with self.db.tx() as db:
             gs = await fetchone_dict(db, "SELECT phase, active_pitch_id FROM game_state WHERE id = 1")
@@ -489,6 +550,7 @@ class MarketEngine:
             if not pos:
                 raise ValueError("У вас немає відкритої угоди")
 
+            player = await fetchone_dict(db, "SELECT full_name, syndicate_id FROM players WHERE tg_id = ?", (tg_id,))
             cur_price = float(pitch["current_price"])
             margin = int(pos["margin"])
             lev = int(pos["leverage"])
@@ -501,7 +563,6 @@ class MarketEngine:
                 (cur_price, pnl, now, pos["id"]),
             )
             if payout > 0:
-                player = await fetchone_dict(db, "SELECT syndicate_id FROM players WHERE tg_id = ?", (tg_id,))
                 await db.execute("UPDATE players SET wallet = wallet + ? WHERE tg_id = ?", (payout, tg_id))
                 await db.execute(
                     "INSERT INTO ledger (tg_id, syndicate_id, amount, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -515,6 +576,7 @@ class MarketEngine:
 
             return {
                 "closed_position": await fetchone_dict(db, "SELECT * FROM positions WHERE id = ?", (pos["id"],)),
+                "player_name": player["full_name"] if player else f"Гравець {tg_id}",
                 "pnl": pnl,
                 "payout": payout,
                 "price": new_price,
@@ -549,17 +611,19 @@ class MarketEngine:
                 "liquidated_count": len(liquidated),
             }
 
-    async def close_pitch(self, winner_side: Literal["LONG", "SHORT"]) -> dict[str, Any]:
-        if winner_side not in ("LONG", "SHORT"):
-            raise ValueError("winner_side має бути LONG або SHORT")
+    async def stop_pitch_trading(self, pitch_id: Optional[int] = None, force_final_status: Optional[str] = None) -> dict[str, Any]:
+        """Freezes trading, forcibly settles all OPEN positions, and aggregates per-player round PnL."""
         now = time.time()
         async with self.db.tx() as db:
-            gs = await fetchone_dict(db, "SELECT active_pitch_id FROM game_state WHERE id = 1")
-            if not gs or not gs["active_pitch_id"]:
+            gs = await fetchone_dict(db, "SELECT active_pitch_id, stage FROM game_state WHERE id = 1")
+            target_id = pitch_id or (gs["active_pitch_id"] if gs else None)
+            if not target_id:
                 raise ValueError("Немає активного пітчу")
-            pitch = await fetchone_dict(db, "SELECT * FROM pitch_sessions WHERE id = ?", (gs["active_pitch_id"],))
-            if not pitch or pitch["status"] not in ("RUNNING", "PAUSED"):
-                raise ValueError("Пітч вже закрито")
+            pitch = await self._fetch_pitch(db, int(target_id))
+            if not pitch:
+                raise ValueError("Пітч не знайдено")
+            if pitch["status"] not in ("RUNNING", "PAUSED"):
+                raise ValueError("Торги за цим пітчем уже зупинено")
 
             cur_price = float(pitch["current_price"])
             open_rows = await fetchall_dicts(
@@ -586,19 +650,74 @@ class MarketEngine:
                     )
                 settled.append({"tg_id": pos["tg_id"], "pnl": pnl, "payout": payout})
 
+            # Aggregate total round PnL across all trades (OPEN->SETTLED, CLOSED, LIQUIDATED) for each participant
+            all_pos = await fetchall_dicts(
+                db, "SELECT tg_id, pnl FROM positions WHERE pitch_id = ?", (pitch["id"],)
+            )
+            pnl_by_player: dict[int, int] = {}
+            for r in all_pos:
+                tid = int(r["tg_id"])
+                pnl_by_player[tid] = pnl_by_player.get(tid, 0) + int(r["pnl"])
+
+            all_players = await fetchall_dicts(db, "SELECT tg_id, wallet, is_test FROM players WHERE is_test = 0")
+            player_summaries = [
+                {
+                    "tg_id": int(pl["tg_id"]),
+                    "round_pnl": pnl_by_player.get(int(pl["tg_id"]), 0),
+                    "wallet": int(pl["wallet"]),
+                }
+                for pl in all_players
+                if int(pl["tg_id"]) not in self.admin_tg_ids
+            ]
+
+            new_status = force_final_status or "AWAITING_DEPOSIT_DECISION"
+            stage_num = int(pitch.get("stage") or (gs["stage"] if gs else 1))
+            next_phase = f"STAGE_{stage_num}"
+            next_board_mode = "DUEL" if pitch.get("is_duel") else "LEADERBOARD"
+            await db.execute(
+                "UPDATE pitch_sessions SET status = ?, closed_at = ? WHERE id = ?",
+                (new_status, now, pitch["id"]),
+            )
+            await db.execute(
+                "UPDATE game_state SET phase = ?, board_mode = ?, updated_at = ? WHERE id = 1",
+                (next_phase, next_board_mode, now),
+            )
+            pitch["status"] = new_status
+            return {
+                "pitch_id": pitch["id"],
+                "pitch": pitch,
+                "final_price": cur_price,
+                "settled": settled,
+                "deposit": int(pitch["deposit_amount"]),
+                "player_summaries": player_summaries,
+            }
+
+    async def resolve_pitch_deposit(self, pitch_id: int, return_deposit: bool) -> dict[str, Any]:
+        """Admin decides whether speaker deposit returns (+1M founder bonus) or burns (splits to shorts)."""
+        now = time.time()
+        async with self.db.tx() as db:
+            pitch = await fetchone_dict(db, "SELECT * FROM pitch_sessions WHERE id = ?", (pitch_id,))
+            if not pitch:
+                raise ValueError("Пітч не знайдено")
+            if pitch["status"] in ("CLOSED_LONG", "CLOSED_SHORT"):
+                raise ValueError("Рішення по заставі вже прийнято")
+
             deposit = int(pitch["deposit_amount"])
-            if winner_side == "LONG":
-                # Return speaker deposit + 1M founder bonus
+            bonus_paid = 0
+            if return_deposit:
+                total_credit = deposit + FOUNDER_BONUS
+                bonus_paid = total_credit
                 await distribute_to_syndicate(
                     db,
                     pitch["syndicate_id"],
-                    deposit + FOUNDER_BONUS,
+                    total_credit,
                     "pitch_long_win_bonus",
                     ref_id=str(pitch["id"]),
                     preferred_tg_id=pitch["speaker_tg_id"],
                 )
+                new_status = "CLOSED_LONG"
+                winner_side = "LONG"
             else:
-                # Burned speaker deposit splits proportionally among profitable SHORT positions (or any SHORTs)
                 short_rows = await fetchall_dicts(
                     db,
                     "SELECT tg_id, margin, pnl FROM positions WHERE pitch_id = ? AND side = 'SHORT' AND status IN ('CLOSED', 'SETTLED')",
@@ -618,23 +737,37 @@ class MarketEngine:
                                 (r["tg_id"], p["syndicate_id"] if p else None, share, "pitch_short_deposit_pool", str(pitch["id"]), now),
                             )
                             rem -= share
+                new_status = "CLOSED_SHORT"
+                winner_side = "SHORT"
 
-            new_status = "CLOSED_LONG" if winner_side == "LONG" else "CLOSED_SHORT"
             await db.execute(
-                "UPDATE pitch_sessions SET status = ?, closed_at = ? WHERE id = ?",
+                "UPDATE pitch_sessions SET status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?",
                 (new_status, now, pitch["id"]),
-            )
-            await db.execute(
-                "UPDATE game_state SET phase = 'PRE_MARKET_LOCK', updated_at = ? WHERE id = 1",
-                (now,),
             )
             return {
                 "pitch_id": pitch["id"],
+                "return_deposit": return_deposit,
                 "winner_side": winner_side,
-                "final_price": cur_price,
-                "settled": settled,
                 "deposit": deposit,
+                "bonus_paid": bonus_paid,
+                "royalty_paid": int(pitch["royalty_paid"]),
             }
+
+    async def close_pitch(self, winner_side: Literal["LONG", "SHORT"]) -> dict[str, Any]:
+        """Backward-compatible single-call close (stops trading and resolves deposit)."""
+        if winner_side not in ("LONG", "SHORT"):
+            raise ValueError("winner_side має бути LONG або SHORT")
+        stop_res = await self.stop_pitch_trading()
+        dep_res = await self.resolve_pitch_deposit(int(stop_res["pitch_id"]), return_deposit=(winner_side == "LONG"))
+        return {
+            "pitch_id": stop_res["pitch_id"],
+            "winner_side": winner_side,
+            "final_price": stop_res["final_price"],
+            "settled": stop_res["settled"],
+            "deposit": stop_res["deposit"],
+            "player_summaries": stop_res["player_summaries"],
+            "bonus_paid": dep_res["bonus_paid"],
+        }
 
 
 def current_wiggle(open_p: float, close_p: float, wick_scale: float) -> float:

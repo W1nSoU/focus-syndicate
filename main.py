@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from dataclasses import replace
 import logging
 import os
 from typing import Optional
@@ -101,12 +102,10 @@ async def _safe_run(coro) -> None:
 
 async def run_app(settings: Settings, web_only: bool = False) -> None:
     db = Database(settings.db_path)
-    await db.init()
+    await db.init(initial_balance=settings.initial_balance)
 
     game = GameEngine(db, initial_balance=settings.initial_balance)
-    if not await game.list_syndicates_with_totals():
-        await game.ensure_test_fixture()
-    market = MarketEngine(db)
+    market = MarketEngine(db, admin_tg_ids=settings.admin_tg_ids)
     ws_manager = WebSocketManager()
     stop_event = asyncio.Event()
 
@@ -126,7 +125,7 @@ async def run_app(settings: Settings, web_only: bool = False) -> None:
         if not settings.bot_username:
             try:
                 me = await bot.get_me()
-                settings.bot_username = me.username or ""
+                settings = replace(settings, bot_username=me.username or "")
             except Exception as exc:
                 logger.warning("Could not fetch bot username: %s", exc)
         try:
@@ -134,10 +133,10 @@ async def run_app(settings: Settings, web_only: bool = False) -> None:
         except Exception as exc:
             logger.warning("delete_webhook failed: %s", exc)
 
-        sync = GameSyncHub(bot, widgets, game, market, ws_manager.broadcast)
+        sync = GameSyncHub(bot, widgets, game, market, ws_manager.broadcast, admin_tg_ids=settings.admin_tg_ids)
         dp = Dispatcher()
         pending_input: dict[int, str] = {}
-        dp.include_router(create_admin_router(settings, game, market, sync))
+        dp.include_router(create_admin_router(settings, game, market, sync, pending_input))
         dp.include_router(create_player_router(settings, game, market, sync, pending_input))
         handle_widget_query = create_widget_query_handler(
             settings, bot, game, market, sync, pending_input

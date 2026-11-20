@@ -95,12 +95,17 @@ class WebSocketManager:
             self.clients.discard(c)
 
 
-async def build_full_snapshot(game: GameEngine, market: MarketEngine) -> dict[str, Any]:
+async def build_full_snapshot(
+    game: GameEngine,
+    market: MarketEngine,
+    exclude_tg_ids: Optional[set[int]] = None,
+) -> dict[str, Any]:
     state = await game.get_state()
     pitch = await market.get_active_pitch()
     candles = await market.get_pitch_candles(pitch["id"]) if pitch else []
     syndicates = await game.list_syndicates_with_totals()
-    players = await game.get_all_players()
+    eff_exclude = exclude_tg_ids if exclude_tg_ids is not None else getattr(market, "admin_tg_ids", set())
+    players = await game.get_all_players(exclude_tg_ids=eff_exclude)
 
     open_stats = {"open_count": 0, "long_margin": 0, "short_margin": 0}
     if pitch:
@@ -132,6 +137,11 @@ async def build_full_snapshot(game: GameEngine, market: MarketEngine) -> dict[st
                 """,
                 (state["active_duel_id"],),
             )
+        if duel and pitch and pitch.get("is_duel"):
+            pitch["syndicate_name"] = f"{duel['name_a']} vs {duel['name_b']}"
+
+    audience_winner = await game.get_audience_choice_winner()
+    alliances = await game.list_synergy_alliances()
 
     return {
         "type": "state_sync",
@@ -144,6 +154,8 @@ async def build_full_snapshot(game: GameEngine, market: MarketEngine) -> dict[st
         "players_count": len(players),
         "top_players": players[:10],
         "duel": duel,
+        "audience_winner": audience_winner,
+        "alliances": alliances,
     }
 
 
@@ -198,7 +210,18 @@ def create_web_app(
 
     @app.get("/api/state")
     async def api_state() -> dict[str, Any]:
-        return await build_full_snapshot(game, market)
+        return await build_full_snapshot(game, market, exclude_tg_ids=settings.admin_tg_ids)
+
+    @app.post("/api/admin/reset")
+    async def api_admin_reset() -> dict[str, Any]:
+        from bot.admin_handlers import ADMIN_DUEL_MONITORS, cancel_all_admin_timers
+        cancel_all_admin_timers()
+        ADMIN_DUEL_MONITORS.clear()
+        if sync is not None:
+            sync.clear_runtime_state()
+        state = await game.stop_game()
+        await _sync_all("game_stopped")
+        return {"ok": True, "state": state}
 
     @app.post("/api/admin/phase")
     async def api_phase(req: PhaseReq) -> dict[str, Any]:

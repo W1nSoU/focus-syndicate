@@ -1,20 +1,35 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="uk" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FOCUS SYNDICATE — Табло Проектора</title>
+  <script src="/static/lightweight-charts.js"></script>
   <style>
     :root {
+      --bg: #07090e;
+      --card: #10141f;
+      --card-alt: #161b2a;
+      --border: #232b3e;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #089981;
+      --red: #f23645;
+      --crimson: #dc2626;
+      --blue: #2962ff;
+      --gold: #f59e0b;
+      --header-bg: #0b0e17;
+      --chart-grid: #1a2133;
+    }
+    html[data-theme="light"] {
       --bg: #f6f8fb;
       --card: #ffffff;
+      --card-alt: #f8fafc;
       --border: #e1e5ed;
       --text: #131722;
       --muted: #656d7e;
-      --green: #089981;
-      --red: #f23645;
-      --blue: #2962ff;
-      --gold: #c98a12;
+      --header-bg: #ffffff;
+      --chart-grid: #e6e9f0;
     }
     * { box-sizing: border-box; }
     body {
@@ -25,50 +40,146 @@
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       display: flex;
       flex-direction: column;
+      transition: background 0.25s ease, color 0.25s ease;
     }
     header {
-      background: #ffffff;
+      background: var(--header-bg);
       border-bottom: 1px solid var(--border);
-      padding: 16px 32px;
+      padding: 14px 32px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
+      z-index: 20;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
     }
-    .brand-mark {
-      width: 36px;
-      height: 36px;
+    .brand-logo {
+      width: 44px;
+      height: 44px;
       border-radius: 10px;
-      background: #131722;
-      color: #ffffff;
-      display: grid;
-      place-items: center;
-      font-weight: 900;
-      font-size: 16px;
+      object-fit: cover;
+      border: 1px solid rgba(220, 38, 38, 0.55);
+      box-shadow: 0 0 16px rgba(220, 38, 38, 0.35);
     }
     header h1 {
       margin: 0;
-      font-size: 22px;
+      font-size: 21px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .phase-chip {
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #b91c1c, #7f1d1d);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 0 18px rgba(220, 38, 38, 0.28);
+    }
+
+    /* Fullscreen Auto-Chart Mode inside /board */
+    #chart-fullscreen {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      position: relative;
+      min-height: calc(100vh - 74px);
+      background: var(--bg);
+    }
+    #chart-fullscreen.active {
+      display: flex;
+    }
+    .chart-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 28px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .chart-ticker-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .chart-ticker {
+      font-size: 26px;
       font-weight: 900;
       letter-spacing: 0.02em;
     }
-    .phase-chip {
-      padding: 8px 16px;
-      border-radius: 999px;
-      background: #131722;
-      color: #ffffff;
-      font-weight: 800;
+    .chart-case {
       font-size: 14px;
-      letter-spacing: 0.04em;
+      color: var(--muted);
+      max-width: 580px;
     }
+    .chart-price-box {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-variant-numeric: tabular-nums;
+    }
+    .chart-price-val {
+      font-size: 32px;
+      font-weight: 900;
+    }
+    .up { color: var(--green); }
+    .down { color: var(--red); }
+    .chart-stage {
+      flex: 1;
+      position: relative;
+      min-height: 460px;
+      width: 100%;
+    }
+    #board-tv-chart {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .chart-status-pill {
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--gold);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+    .chart-status-pill.live {
+      background: rgba(8, 153, 129, 0.18);
+      color: #10b981;
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+    .chart-feed-bar {
+      height: 44px;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      gap: 20px;
+      overflow: hidden;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
     main {
       flex: 1;
-      max-width: 1440px;
+      max-width: 1480px;
       width: 100%;
       margin: 0 auto;
       padding: 24px 32px;
@@ -77,26 +188,30 @@
       align-content: start;
       gap: 24px;
     }
+    main.hidden {
+      display: none;
+    }
     .banner {
       grid-column: 1 / -1;
-      background: linear-gradient(135deg, #131722, #1e293b);
+      background: linear-gradient(135deg, #151b2b, #0c101a);
       color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 16px;
-      padding: 28px 32px;
+      padding: 26px 32px;
       display: none;
     }
     .banner.visible { display: block; }
-    .banner h2 { margin: 0 0 8px; font-size: 28px; }
-    .banner p { margin: 0; font-size: 18px; color: #cbd5e1; }
-    .banner.crisis { background: linear-gradient(135deg, #7f1d1d, #991b1b); }
-    .banner.lock { background: linear-gradient(135deg, #92400e, #b45309); }
+    .banner h2 { margin: 0 0 8px; font-size: 28px; font-weight: 900; }
+    .banner p { margin: 0; font-size: 17px; color: #cbd5e1; }
+    .banner.crisis { background: linear-gradient(135deg, #7f1d1d, #450a0a); border-color: rgba(248, 113, 113, 0.4); }
+    .banner.lock { background: linear-gradient(135deg, #92400e, #451a03); border-color: rgba(251, 191, 36, 0.4); }
 
     .panel {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 22px;
-      box-shadow: 0 2px 8px rgba(19, 23, 34, 0.03);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
     }
     .panel h2 {
       margin: 0 0 16px;
@@ -115,11 +230,11 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 14px 16px;
-      background: #ffffff;
+      background: var(--card-alt);
     }
     .syn-card.rank-1 {
       border-color: var(--gold);
-      background: #fffbeb;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.15);
     }
     .syn-top {
       display: flex;
@@ -142,7 +257,18 @@
     }
     .syn-members {
       font-size: 12px;
-      color: #334155;
+      color: var(--muted);
+    }
+    .aud-badge {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--gold);
+      border: 1px solid rgba(245, 158, 11, 0.45);
     }
     .qr-box {
       display: flex;
@@ -150,7 +276,7 @@
       gap: 20px;
       padding: 16px;
       border-radius: 12px;
-      background: #f8fafc;
+      background: var(--card-alt);
       border: 1px solid var(--border);
       margin-bottom: 18px;
     }
@@ -158,7 +284,7 @@
       width: 156px;
       height: 156px;
       border-radius: 8px;
-      border: 1px solid var(--border);
+      border: 2px solid #ffffff;
       background: #fff;
     }
     .feed-list {
@@ -172,14 +298,14 @@
     .feed-item {
       padding: 10px 12px;
       border-radius: 8px;
-      background: #f8fafc;
+      background: var(--card-alt);
       border-left: 4px solid var(--blue);
       font-size: 13px;
       font-weight: 600;
     }
     .feed-item.long { border-left-color: var(--green); }
     .feed-item.short { border-left-color: var(--red); }
-    .feed-item.mc { border-left-color: #d97706; background: #fffbeb; }
+    .feed-item.mc { border-left-color: var(--gold); }
     .duel-grid {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -192,10 +318,10 @@
       padding: 16px;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: #f8fafc;
+      background: var(--card-alt);
     }
     .duel-team h3 { margin: 0 0 6px; font-size: 20px; }
-    .duel-vs { font-size: 24px; font-weight: 900; color: var(--muted); }
+    .duel-vs { font-size: 24px; font-weight: 900; color: var(--crimson); }
     .trader-list {
       margin: 12px 0 0;
       padding-left: 20px;
@@ -213,13 +339,42 @@
 <body>
   <header>
     <div class="brand">
-      <div class="brand-mark">FS</div>
-      <h1>FOCUS SYNDICATE · ВЕЛИКА ГРА КАПІТАЛІВ</h1>
+      <img class="brand-logo" src="/static/logo_syndicate.jpg" alt="Focus Syndicate" onerror="this.style.display='none'">
+      <div>
+        <h1>FOCUS SYNDICATE</h1>
+        <div class="brand-sub">ВЕЛИКА ГРА КАПІТАЛІВ · LIVE БІРЖА</div>
+      </div>
     </div>
-    <span class="phase-chip" id="board-phase">LOBBY</span>
+    <span class="phase-chip" id="board-phase">OFFLINE</span>
   </header>
 
-  <main>
+  <!-- Auto-switching Fullscreen Chart View (active during pitches & Split/Steal) -->
+  <section id="chart-fullscreen" aria-label="Живий графік торгів">
+    <div class="chart-top-bar">
+      <div class="chart-ticker-wrap">
+        <span class="chart-status-pill" id="chart-status-pill">⏸ ОЧІКУВАННЯ СТАРТУ</span>
+        <div>
+          <div class="chart-ticker" id="chart-ticker">TEAM / FD</div>
+          <div class="chart-case" id="chart-case">Бізнес-кейс раунду</div>
+        </div>
+      </div>
+      <div class="chart-price-box">
+        <div style="text-align: right;">
+          <div class="chart-price-val up" id="chart-price">1.000 FD</div>
+          <div style="font-size: 13px; color: var(--muted);" id="chart-delta">+0.000 (+0.00%)</div>
+        </div>
+      </div>
+    </div>
+    <div class="chart-stage">
+      <div id="board-tv-chart"></div>
+    </div>
+    <div class="chart-feed-bar" id="chart-feed-bar">
+      <span style="color: var(--muted);">⚡ Останні угоди з'являться тут...</span>
+    </div>
+  </section>
+
+  <!-- Scoreboard / QR / Crisis / Duel Overview -->
+  <main id="board-main">
     <section class="banner" id="mode-banner" aria-live="polite">
       <h2 id="banner-title"></h2>
       <p id="banner-subtitle"></p>
@@ -273,6 +428,62 @@
   <script>
     (function () {
       const feedItems = [];
+      let currentTheme = "dark";
+
+      // Setup LightweightCharts instance for auto-switching chart mode
+      const chartContainer = document.getElementById("board-tv-chart");
+      const chart = LightweightCharts.createChart(chartContainer, {
+        layout: {
+          background: { type: "solid", color: "#07090e" },
+          textColor: "#e2e8f0",
+          fontSize: 13,
+        },
+        grid: {
+          vertLines: { color: "#1a2133", style: LightweightCharts.LineStyle.Dotted },
+          horzLines: { color: "#1a2133", style: LightweightCharts.LineStyle.Dotted },
+        },
+        rightPriceScale: { borderColor: "#232b3e", scaleMargins: { top: 0.12, bottom: 0.22 } },
+        timeScale: { borderColor: "#232b3e", timeVisible: true, secondsVisible: true, rightOffset: 8, barSpacing: 11 },
+      });
+
+      const candleSeries = chart.addCandlestickSeries({
+        upColor: "#089981",
+        downColor: "#f23645",
+        borderUpColor: "#089981",
+        borderDownColor: "#f23645",
+        wickUpColor: "#089981",
+        wickDownColor: "#f23645",
+        priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+      });
+
+      const volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: "volume" },
+        priceScaleId: "",
+      });
+      chart.priceScale("").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
+
+      let activePitchId = null;
+      let baselinePrice = 1.0;
+
+      function applyTheme(themeName) {
+        const t = (themeName || "DARK").toUpperCase() === "LIGHT" ? "light" : "dark";
+        if (currentTheme === t) return;
+        currentTheme = t;
+        document.documentElement.setAttribute("data-theme", t);
+        const isDark = t === "dark";
+        chart.applyOptions({
+          layout: {
+            background: { type: "solid", color: isDark ? "#07090e" : "#ffffff" },
+            textColor: isDark ? "#e2e8f0" : "#131722",
+          },
+          grid: {
+            vertLines: { color: isDark ? "#1a2133" : "#e6e9f0" },
+            horzLines: { color: isDark ? "#1a2133" : "#e6e9f0" },
+          },
+          rightPriceScale: { borderColor: isDark ? "#232b3e" : "#e6e9f0" },
+          timeScale: { borderColor: isDark ? "#232b3e" : "#e6e9f0" },
+        });
+      }
 
       function pushFeed(text, kindClass) {
         feedItems.unshift({ text, kindClass: kindClass || "" });
@@ -285,47 +496,133 @@
           li.textContent = item.text;
           ul.appendChild(li);
         }
+        const bar = document.getElementById("chart-feed-bar");
+        bar.replaceChildren();
+        feedItems.slice(0, 4).forEach((item) => {
+          const sp = document.createElement("span");
+          sp.textContent = item.text;
+          sp.style.color = item.kindClass === "long" ? "#10b981" : (item.kindClass === "short" ? "#f23645" : "#f59e0b");
+          bar.appendChild(sp);
+        });
+      }
+
+      function updateChartPriceDisplay(price) {
+        const p = Number(price || 1.0);
+        const diff = p - baselinePrice;
+        const pct = baselinePrice > 0 ? (diff / baselinePrice) * 100 : 0;
+        const pEl = document.getElementById("chart-price");
+        pEl.textContent = `${p.toFixed(3)} FD`;
+        pEl.className = "chart-price-val " + (diff >= 0 ? "up" : "down");
+        const dEl = document.getElementById("chart-delta");
+        dEl.textContent = `${diff >= 0 ? "+" : ""}${diff.toFixed(3)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
+        dEl.style.color = diff >= 0 ? "#10b981" : "#f23645";
+      }
+
+      function renderChartSnapshot(snap) {
+        const pitch = snap.pitch;
+        if (!pitch) return;
+        document.getElementById("chart-ticker").textContent = `${pitch.syndicate_name || "TEAM"} / FD · 1с`;
+        document.getElementById("chart-case").textContent = pitch.case_title || "Живий графік виступу";
+        const pill = document.getElementById("chart-status-pill");
+        if (pitch.status === "RUNNING") {
+          pill.textContent = "● LIVE ТОРГИ ВІДКРИТО";
+          pill.className = "chart-status-pill live";
+        } else {
+          pill.textContent = "⏸ ПІДГОТОВКА · ОЧІКУВАННЯ ПІДТВЕРДЖЕННЯ";
+          pill.className = "chart-status-pill";
+        }
+
+        baselinePrice = Number(pitch.start_price || 1.0);
+        const raw = Array.isArray(snap.candles) ? snap.candles : [];
+        const dedup = new Map();
+        raw.forEach((c) => dedup.set(Number(c.time), c));
+        const sorted = Array.from(dedup.values()).sort((a, b) => Number(a.time) - Number(b.time));
+        const resetChart = activePitchId !== pitch.id || snap.type === "pitch_started";
+        activePitchId = pitch.id;
+
+        if (sorted.length > 0) {
+          candleSeries.setData(sorted.map((c) => ({
+            time: Number(c.time),
+            open: Number(c.open),
+            high: Number(c.high),
+            low: Number(c.low),
+            close: Number(c.close),
+          })));
+          volumeSeries.setData(sorted.map((c) => ({
+            time: Number(c.time),
+            value: Number(c.volume || 0),
+            color: Number(c.close) >= Number(c.open) ? "rgba(8, 153, 129, 0.35)" : "rgba(242, 54, 69, 0.35)",
+          })));
+          updateChartPriceDisplay(sorted[sorted.length - 1].close);
+          if (resetChart) {
+            chart.timeScale().fitContent();
+          }
+        } else {
+          updateChartPriceDisplay(pitch.current_price);
+        }
+        requestAnimationFrame(() => {
+          chart.applyOptions({ width: chartContainer.clientWidth, height: chartContainer.clientHeight });
+        });
       }
 
       function renderSnapshot(snap) {
         const state = snap.state || {};
-        const phase = state.phase || "LOBBY";
+        applyTheme(state.board_theme || "DARK");
+        const phase = state.phase || "OFFLINE";
         const mode = state.board_mode || phase;
         document.getElementById("board-phase").textContent = `${phase}`;
         document.getElementById("players-badge").textContent = `${snap.players_count || 0} учасників`;
+
+        const showChart = mode === "CHART" && snap.pitch && state.is_active !== 0 && phase !== "OFFLINE";
+        const chartSec = document.getElementById("chart-fullscreen");
+        const mainSec = document.getElementById("board-main");
+        if (showChart) {
+          chartSec.classList.add("active");
+          mainSec.classList.add("hidden");
+          renderChartSnapshot(snap);
+        } else {
+          chartSec.classList.remove("active");
+          mainSec.classList.remove("hidden");
+        }
 
         const banner = document.getElementById("mode-banner");
         const bTitle = document.getElementById("banner-title");
         const bSub = document.getElementById("banner-subtitle");
         banner.className = "banner";
 
-        if (phase === "PRE_MARKET_LOCK" || mode === "LOCK") {
+        if (phase === "OFFLINE" || mode === "OFFLINE" || state.is_active === 0) {
+          banner.classList.add("visible");
+          bTitle.textContent = "⏸ FOCUS SYNDICATE — ОЧІКУВАННЯ СТАРТУ";
+          bSub.textContent = "Дашборд тимчасово вимкнений. Очікуйте запуску гри адміністратором.";
+        } else if (phase === "PRE_MARKET_LOCK" || mode === "LOCK") {
           banner.classList.add("visible", "lock");
           bTitle.textContent = "⏳ Скоро почнуться торги!";
-          bSub.textContent = "Увага на головний екран. Підготовка першого спікера та відкриття ринку.";
+          bSub.textContent = "Увага на головний екран. Підготовка спікера та відкриття ринку.";
         } else if (phase === "SYNERGY" || mode === "SYNERGY") {
           banner.classList.add("visible", "crisis");
           bTitle.textContent = "⚡ РИНКОВА КРИЗА · РАУНД СИНЕРГІЇ";
           bSub.textContent = state.crisis_text || "Знайдіть партнера через QR (+1,000,000 FD кожному)!";
         } else if (phase === "TRADING" && snap.pitch) {
           banner.classList.add("visible");
-          bTitle.textContent = `📈 НА СЦЕНІ: ${snap.pitch.syndicate_name} — ${snap.pitch.speaker_name}`;
+          bTitle.textContent = `📈 НА СЦЕНІ: ${snap.pitch.syndicate_name}`;
           bSub.textContent = `Поточний курс: ${Number(snap.pitch.current_price).toFixed(3)} · Торги в боті відкрито!`;
-        } else if (phase === "FINALE" || mode === "FINALE") {
+        } else if (phase === "FINALE" || mode === "FINALE" || state.stage === 5) {
           const syns = snap.syndicates || [];
           const winner = syns[0];
+          const aud = snap.audience_winner;
           banner.classList.add("visible");
           bTitle.textContent = winner
             ? `🏆 ПЕРЕМОЖЕЦЬ FOCUS SYNDICATE: ${winner.name}`
             : "🏆 ФІНАЛ FOCUS SYNDICATE";
           bSub.textContent = winner
-            ? `Фінальний капітал синдикату: ${Number(winner.total_capital).toLocaleString("uk-UA")} FD`
+            ? `Фінальний капітал: ${Number(winner.total_capital).toLocaleString("uk-UA")} FD` + (aud ? ` · ⭐ Найкращі за думкою глядачів: ${aud.syndicate_name}` : "")
             : "Підведення підсумків великої гри капіталів";
         }
 
         const qrBox = document.getElementById("qr-box");
-        qrBox.style.display = (phase === "LOBBY" || mode === "LOBBY") ? "flex" : "none";
+        qrBox.style.display = ((phase === "LOBBY" || mode === "QR" || state.stage === 0) && state.is_active !== 0) ? "flex" : "none";
 
+        const audWinnerId = (snap.audience_winner && (state.stage >= 4 || phase === "FINALE")) ? snap.audience_winner.syndicate_id : null;
         const grid = document.getElementById("syn-grid");
         grid.replaceChildren();
         (snap.syndicates || []).forEach((s, idx) => {
@@ -351,6 +648,12 @@
           members.textContent = (s.members || []).map((m) => `${m.full_name} (${m.role})`).join(" · ") || "Очікує учасників";
 
           card.append(top, meta, members);
+          if (audWinnerId === s.id) {
+            const b = document.createElement("div");
+            b.className = "aud-badge";
+            b.textContent = "⭐ Найкращі за думкою глядачів";
+            card.append(b);
+          }
           grid.appendChild(card);
         });
 
@@ -361,13 +664,13 @@
           document.getElementById("duel-name-a").textContent = d.name_a;
           document.getElementById("duel-name-b").textContent = d.name_b;
           if (d.status === "RESOLVED") {
-            document.getElementById("duel-choice-a").textContent = d.choice_a === "SPLIT" ? "🤝 ПОДІЛИТИ" : "🗡 ЗАБРАТИ";
-            document.getElementById("duel-choice-b").textContent = d.choice_b === "SPLIT" ? "🤝 ПОДІЛИТИ" : "🗡 ЗАБРАТИ";
+            document.getElementById("duel-choice-a").textContent = d.choice_a === "SPLIT" ? "🤝 ПОДІЛИТИ" : "🥷 ЗАБРАТИ ВСЕ";
+            document.getElementById("duel-choice-b").textContent = d.choice_b === "SPLIT" ? "🤝 ПОДІЛИТИ" : "🥷 ЗАБРАТИ ВСЕ";
             document.getElementById("duel-outcome").textContent = `Результат дуелі: ${d.outcome}`;
           } else {
             document.getElementById("duel-choice-a").textContent = d.choice_a ? "✓ Рішення прийнято" : "⏳ Думає...";
             document.getElementById("duel-choice-b").textContent = d.choice_b ? "✓ Рішення прийнято" : "⏳ Думає...";
-            document.getElementById("duel-outcome").textContent = `Банк дуелі: ${Number(d.pot || ((d.deposit_each || 0) + (d.system_bonus || 0))).toLocaleString("uk-UA")} FD · Ставки аудиторії відкрито!`;
+            document.getElementById("duel-outcome").textContent = `Банк дуелі: ${Number(d.pot || ((d.deposit_each || 0) + (d.system_bonus || 0))).toLocaleString("uk-UA")} FD`;
           }
         } else {
           duelPanel.style.display = "none";
@@ -380,6 +683,29 @@
           li.textContent = `${p.full_name} — ${Number(p.wallet).toLocaleString("uk-UA")} FD`;
           tList.appendChild(li);
         });
+      }
+
+      function applyTick(msg) {
+        if (!msg.candle || !msg.pitch_id) return;
+        if (activePitchId !== null && msg.pitch_id !== activePitchId) {
+          loadInitial();
+          return;
+        }
+        activePitchId = msg.pitch_id;
+        const c = msg.candle;
+        candleSeries.update({
+          time: Number(c.time),
+          open: Number(c.open),
+          high: Number(c.high),
+          low: Number(c.low),
+          close: Number(c.close),
+        });
+        volumeSeries.update({
+          time: Number(c.time),
+          value: Number(c.volume || 0),
+          color: Number(c.close) >= Number(c.open) ? "rgba(8, 153, 129, 0.35)" : "rgba(242, 54, 69, 0.35)",
+        });
+        updateChartPriceDisplay(c.close);
       }
 
       async function loadInitial() {
@@ -395,10 +721,14 @@
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(ev.data);
+            if (msg.type === "candle_tick") {
+              applyTick(msg);
+              return;
+            }
             if (msg.type === "trade_event" && msg.event) {
               const e = msg.event;
               if (e.kind === "open") {
-                pushFeed(`${e.player}: ${e.side} ${Number(e.margin).toLocaleString("uk-UA")} FD (x${e.leverage}) @ ${Number(e.price).toFixed(3)}`, e.side === "LONG" ? "long" : "short");
+                pushFeed(`${e.player}: ${e.side} ${Number(e.margin).toLocaleString("uk-UA")} FD @ ${Number(e.price).toFixed(3)}`, e.side === "LONG" ? "long" : "short");
               } else {
                 pushFeed(`${e.player} закрив ${e.side}: PnL ${Number(e.pnl) >= 0 ? "+" : ""}${Number(e.pnl).toLocaleString("uk-UA")} FD`, Number(e.pnl) >= 0 ? "long" : "short");
               }
@@ -416,6 +746,12 @@
         };
         ws.onclose = () => { setTimeout(connectWs, 1500); };
       }
+
+      new ResizeObserver(() => {
+        if (chartContainer.clientWidth > 0 && chartContainer.clientHeight > 0) {
+          chart.applyOptions({ width: chartContainer.clientWidth, height: chartContainer.clientHeight });
+        }
+      }).observe(chartContainer);
 
       loadInitial();
       connectWs();

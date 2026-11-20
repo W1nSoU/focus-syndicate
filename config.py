@@ -18,6 +18,16 @@ def _parse_admin_ids(raw: str) -> set[int]:
     return ids
 
 
+def is_test_tg_id(tg_id: object) -> bool:
+    """Returns True ONLY for dummy test fixture accounts (range 900_000_000 .. 900_999_999).
+    Real Telegram accounts often have IDs > 1,000,000,000 and must NOT be filtered out."""
+    try:
+        val = int(tg_id)
+        return 900_000_000 <= val <= 900_999_999
+    except Exception:
+        return False
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str

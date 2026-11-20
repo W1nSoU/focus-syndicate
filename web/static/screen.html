@@ -334,6 +334,36 @@
 
       let activePitchId = null;
       let startPrice = 1.0;
+      let currentTheme = "dark";
+
+      function applyScreenTheme(themeName) {
+        const t = (themeName || "DARK").toUpperCase() === "LIGHT" ? "light" : "dark";
+        if (currentTheme === t) return;
+        currentTheme = t;
+        const isDark = t === "dark";
+        document.documentElement.style.background = isDark ? "#07090e" : "#ffffff";
+        document.body.style.background = isDark ? "#07090e" : "#ffffff";
+        document.querySelector(".tv-shell").style.background = isDark ? "#07090e" : "#ffffff";
+        document.querySelector(".tv-legend").style.background = isDark ? "rgba(16, 20, 31, 0.88)" : "rgba(255, 255, 255, 0.86)";
+        document.querySelector(".tv-symbol-badge").style.color = isDark ? "#f1f5f9" : "#131722";
+        document.querySelector(".tv-footer").style.background = isDark ? "#0b0e17" : "#ffffff";
+        document.querySelector(".tv-footer").style.color = isDark ? "#e2e8f0" : "#131722";
+        document.querySelector(".tv-footer").style.borderTopColor = isDark ? "#232b3e" : "#e6e9f0";
+        chart.applyOptions({
+          layout: {
+            background: { type: "solid", color: isDark ? "#07090e" : "#ffffff" },
+            textColor: isDark ? "#e2e8f0" : "#131722",
+          },
+          grid: {
+            vertLines: { color: isDark ? "#1a2133" : "#e6e9f0" },
+            horzLines: { color: isDark ? "#1a2133" : "#e6e9f0" },
+          },
+          rightPriceScale: { borderColor: isDark ? "#232b3e" : "#e6e9f0" },
+          timeScale: { borderColor: isDark ? "#232b3e" : "#e6e9f0" },
+        });
+      }
+
+      applyScreenTheme("DARK");
 
       function fmtVol(v) {
         if (v >= 1_000_000) return (v / 1_000_000).toFixed(2) + " M";
@@ -377,6 +407,12 @@
 
       function updateStatus(pitch, state) {
         const phase = state ? state.phase : "LOBBY";
+        const mode = state ? state.board_mode : "LOBBY";
+        if (phase === "OFFLINE" || mode === "OFFLINE") {
+          els.badge.textContent = "⏹ OFFLINE · ОЧІКУВАННЯ СТАРТУ";
+          els.badge.className = "tv-status-pill paused";
+          return;
+        }
         if (!pitch) {
           els.badge.textContent = phase === "PRE_MARKET_LOCK" ? "⏳ СКОРО ТОРГИ" : "ОЧІКУВАННЯ ПІТЧУ";
           els.badge.className = "tv-status-pill";
@@ -386,7 +422,7 @@
           els.badge.textContent = "● LIVE 1с";
           els.badge.className = "tv-status-pill live";
         } else if (pitch.status === "PAUSED") {
-          els.badge.textContent = "⏸ ЗУПИНЕНО";
+          els.badge.textContent = "⏸ ОЧІКУВАННЯ ПІДТВЕРДЖЕННЯ";
           els.badge.className = "tv-status-pill paused";
         } else {
           els.badge.textContent = "ЗАВЕРШЕНО";
@@ -397,9 +433,12 @@
       function applyFullSnapshot(msg) {
         const pitch = msg.pitch;
         const state = msg.state;
+        if (state && state.board_theme) {
+          applyScreenTheme(state.board_theme);
+        }
         updateStatus(pitch, state);
 
-        if (!pitch) {
+        if (!pitch || (state && (state.phase === "OFFLINE" || state.board_mode === "OFFLINE"))) {
           activePitchId = null;
           els.title.textContent = "FOCUS SYNDICATE / FD · 1с · EXCHANGE";
           const nowTs = Math.floor(Date.now() / 1000);
@@ -412,9 +451,9 @@
 
         const synName = pitch.syndicate_name || ("Team " + pitch.syndicate_id);
         const spkName = pitch.speaker_name || "";
-        els.title.textContent = spkName
-          ? `${synName} (${spkName}) / FD · 1с · SYNDICATE`
-          : `${synName} / FD · 1с · SYNDICATE`;
+        els.title.textContent = pitch.is_duel
+          ? `${synName} · ${pitch.case_title || "Split or Steal"}`
+          : (spkName ? `${synName} (${spkName}) / FD · 1с · SYNDICATE` : `${synName} / FD · 1с · SYNDICATE`);
 
         startPrice = Number(pitch.start_price || 1.0);
         const rawCandles = Array.isArray(msg.candles) ? msg.candles : [];
