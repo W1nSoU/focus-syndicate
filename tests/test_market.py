@@ -51,6 +51,7 @@ async def test_isolated_margin_pnl_pause_and_liquidation(tmp_path) -> None:
 
     await game.ensure_player(10, "Speaker")
     await game.ensure_player(11, "Trader")
+    await game.ensure_player(12, "Follower")
     syn = await game.create_syndicate(10, "Gamma")
     await market.start_pitch(syn["id"], 10, require_deposit=False)
 
@@ -64,19 +65,24 @@ async def test_isolated_margin_pnl_pause_and_liquidation(tmp_path) -> None:
     tick = await market.tick_second()
     assert tick is not None and tick["pitch_id"] >= 1
 
-    # Open position with 200,000 margin and x10 leverage (2% royalty goes to speaker syndicate)
-    res = await market.open_position(11, "LONG", 200_000, leverage=10)
+    # x10 is rejected; allowed leverages are x1, x3, x5
+    with pytest.raises(ValueError):
+        await market.open_position(11, "LONG", 200_000, leverage=10)
+
+    # Open position with 200,000 margin and x5 leverage (2% royalty deducted from margin to speaker)
+    res = await market.open_position(11, "LONG", 200_000, leverage=5)
     p_after_open = await game.get_player(11)
     assert p_after_open["wallet"] == 1_000_000 - 200_000
 
-    # Check isolated margin math: at 15% drop with x10, pnl <= -margin
+    # Check isolated margin math: at 25% drop with x5, pnl <= -margin
     entry = float(res["position"]["entry_price"])
-    assert compute_pnl("LONG", 200_000, 10, entry, entry * 0.85) <= -200_000
+    assert compute_pnl("LONG", 200_000, 5, entry, entry * 0.75) <= -200_000
 
-    # Close position
-    await market.close_position(11)
+    # Follower enters LONG after Trader -> pushes book up so Trader can close in profit from Follower's liquidity
+    await market.open_position(12, "LONG", 500_000, leverage=5)
+    await market.close_position(11, enforce_hold=False)
     p_after_close = await game.get_player(11)
-    assert p_after_close["wallet"] >= 800_000  # isolated margin + profit returned
+    assert p_after_close["wallet"] > 1_000_000
 
 
 @pytest.mark.asyncio

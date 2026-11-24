@@ -85,7 +85,8 @@ async def test_stage1_two_step_pitch_royalty_and_deposit_burn(tmp_path) -> None:
     dep_res = await market.resolve_pitch_deposit(prep["id"], return_deposit=False)
     assert dep_res["winner_side"] == "SHORT"
     assert (await game.get_syndicate_details(sa["id"]))["total_capital"] == 1_504_000  # royalty stays!
-    assert (await game.get_player(3))["wallet"] >= 1_500_000  # got deposit pool!
+    # Zero-sum: 1,000,000 - 4,000 (2% speaker royalty) + 500,000 (burned deposit) = 1,496,000 FD
+    assert (await game.get_player(3))["wallet"] == 1_496_000
 
     # Diplomat 2 / Alpha should no longer appear in eligible speakers for Stage 1
     eligible_after = await game.get_eligible_speakers(1)
@@ -147,7 +148,7 @@ async def test_stage3_duel_live_chart_and_stage4_headhunt_30pct(tmp_path) -> Non
     market = MarketEngine(db)
 
     await game.start_game()
-    for uid in (1, 2, 3, 4):
+    for uid in (1, 2, 3, 4, 5):
         await game.ensure_player(uid, f"P{uid}")
     sa = await game.create_syndicate(1, "Titans")
     await game.join_syndicate_by_code(2, sa["code_4"])
@@ -159,17 +160,19 @@ async def test_stage3_duel_live_chart_and_stage4_headhunt_30pct(tmp_path) -> Non
     assert (await game.get_syndicate_details(sb["id"]))["total_capital"] == 1_000_000  # 2M - 1M
 
     await game.confirm_start_duel(duel["id"], market=market)
-    # Spectator 4 bets LONG (thinks they will split)
+    # Spectator 4 bets LONG (thinks they will split), Spectator 5 bets SHORT (thinks steal)
     await market.open_position(4, "LONG", 500_000, leverage=5)
+    await market.open_position(5, "SHORT", 500_000, leverage=5)
 
-    # Both CEOs choose SPLIT -> resolve closes audience positions with UP spike (+35%)!
+    # Both CEOs choose SPLIT -> resolve closes audience positions with UP spike (+35%), liquidating SHORT!
     await game.submit_duel_choice(1, "SPLIT", market=market)
     await game.submit_duel_choice(3, "SPLIT", market=market)
     res = await game.resolve_duel(market=market)
     assert res["outcome"] == "BOTH_SPLIT"
     assert res["pitch_summary"] is not None
-    # Spectator 4 made huge profit on LONG!
-    assert (await game.get_player(4))["wallet"] > 2_500_000
+    # Spectator 4 wins Spectator 5's margin from the zero-sum escrow pool!
+    assert (await game.get_player(4))["wallet"] >= 2_450_000
+    assert (await game.get_player(5))["wallet"] == 1_500_000
 
     # Stage 4: Headhunting -> Buyer pays 1,000,000, Donor gets 30% (300,000), 70% burns
     await game.set_stage(4)
@@ -189,7 +192,7 @@ async def test_stage3_duel_live_chart_and_stage4_headhunt_30pct(tmp_path) -> Non
 
     # Stage 4 Best Speech & Audience Choice Winner
     p_s4 = await market.start_pitch(sb["id"], 3, stage=4, duration_sec=60, require_deposit=False)
-    await market.open_position(1, "LONG", 500_000, leverage=10)
+    await market.open_position(1, "LONG", 500_000, leverage=5)
     await market.close_pitch("LONG")
     rankings = await game.get_stage4_speech_rankings()
     assert len(rankings) == 1

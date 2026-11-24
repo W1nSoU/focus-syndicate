@@ -103,6 +103,7 @@ async def build_full_snapshot(
     state = await game.get_state()
     pitch = await market.get_active_pitch()
     candles = await market.get_pitch_candles(pitch["id"]) if pitch else []
+    orderbook = await market.get_active_orderbook_snapshot() if pitch else None
     syndicates = await game.list_syndicates_with_totals()
     eff_exclude = exclude_tg_ids if exclude_tg_ids is not None else getattr(market, "admin_tg_ids", set())
     players = await game.get_all_players(exclude_tg_ids=eff_exclude)
@@ -148,6 +149,7 @@ async def build_full_snapshot(
         "state": state,
         "pitch": pitch,
         "candles": candles,
+        "orderbook": orderbook,
         "open_stats": open_stats,
         "syndicates": syndicates,
         "players": players,
@@ -219,6 +221,7 @@ def create_web_app(
         ADMIN_DUEL_MONITORS.clear()
         if sync is not None:
             sync.clear_runtime_state()
+        market.clear_runtime_state()
         state = await game.stop_game()
         await _sync_all("game_stopped")
         return {"ok": True, "state": state}

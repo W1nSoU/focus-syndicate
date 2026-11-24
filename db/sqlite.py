@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS pitch_sessions (
     start_price REAL NOT NULL DEFAULT 1.0,
     current_price REAL NOT NULL DEFAULT 1.0,
     deposit_amount INTEGER NOT NULL DEFAULT 0,
+    escrow_pool INTEGER NOT NULL DEFAULT 0,
+    net_margin_in INTEGER NOT NULL DEFAULT 0,
     total_volume INTEGER NOT NULL DEFAULT 0,
     royalty_paid INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL,
@@ -80,6 +82,7 @@ CREATE TABLE IF NOT EXISTS positions (
     tg_id INTEGER NOT NULL REFERENCES players(tg_id),
     side TEXT NOT NULL CHECK (side IN ('LONG', 'SHORT')),
     margin INTEGER NOT NULL,
+    net_margin INTEGER NOT NULL DEFAULT 0,
     leverage INTEGER NOT NULL,
     entry_price REAL NOT NULL,
     liq_price REAL NOT NULL,
@@ -215,6 +218,15 @@ class Database:
                     "duration_sec": "INTEGER NOT NULL DEFAULT 120",
                     "is_duel": "INTEGER NOT NULL DEFAULT 0",
                     "started_at": "REAL DEFAULT NULL",
+                    "escrow_pool": "INTEGER NOT NULL DEFAULT 0",
+                    "net_margin_in": "INTEGER NOT NULL DEFAULT 0",
+                },
+            )
+            await _ensure_columns(
+                db,
+                "positions",
+                {
+                    "net_margin": "INTEGER NOT NULL DEFAULT 0",
                 },
             )
 

@@ -25,6 +25,7 @@ canvas{display:block;width:100%;height:64px;margin-bottom:6px;border-radius:10px
 .t1{font-weight:800;font-size:14px}.mut{color:var(--m);font-size:11px}
 .pr{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:7px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:7px}
 .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:7px}
 .g5{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:7px}
 button{border:1px solid var(--b);background:var(--u);color:var(--t);padding:8px 4px;border-radius:9px;font-weight:700;font-size:12px;cursor:pointer}
@@ -62,8 +63,8 @@ function render(){
     else{
       h+='<div class=g2><button class="'+(S.sd==='L'?'sl':'')+'" onclick="S.sd=\'L\';render()">🟢 LONG</button><button class="'+(S.sd==='S'?'ss':'')+'" onclick="S.sd=\'S\';render()">🔴 SHORT</button></div><div class=g5>'
        +['100000','250000','500000','ALL_IN'].map(function(v){return '<button class="'+(S.mg===v?'sa':'')+'" onclick="S.mg=\''+v+'\';render()">'+(v==='ALL_IN'?'ALL':(v/1000)+'k')+'</button>';}).join('')
-       +'<button onclick="req(\'ask_amt:'+S.sd+':'+S.lv+'\')">✏️</button></div><div class=g4>'
-       +[1,3,5,10].map(function(l){return '<button class="'+(S.lv===l?'sa':'')+'" onclick="S.lv='+l+';render()">x'+l+'</button>';}).join('')
+       +'<button onclick="req(\'ask_amt:'+S.sd+':'+S.lv+'\')">✏️</button></div><div class=g3>'
+       +[1,3,5].map(function(l){return '<button class="'+(S.lv===l?'sa':'')+'" onclick="S.lv='+l+';render()">x'+l+'</button>';}).join('')
        +'</div><button class="go '+(S.sd==='S'?'red':'')+'" onclick="req(\'open:'+S.sd+':'+S.mg+':'+S.lv+'\')">Відкрити '+(S.sd==='L'?'LONG':'SHORT')+' · x'+S.lv+'</button>';
     }
     a.innerHTML=h+steps(p)+'</div>';setTimeout(draw,0);return;

@@ -197,8 +197,8 @@ async def test_anti_royalty_farming_once_per_player_per_pitch(env):
     assert int(p1["royalty_paid"]) == 10_000
 
     # Close and reopen on the SAME pitch -> NO extra royalty printed
-    await market.close_position(20)
-    await market.open_position(20, "LONG", 500_000, 1)
+    await market.close_position(20, enforce_hold=False)
+    await market.open_position(20, "LONG", 200_000, 1)
     p2 = await market.get_active_pitch()
     assert int(p2["royalty_paid"]) == 10_000
 

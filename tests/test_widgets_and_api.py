@@ -210,6 +210,7 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
     p2 = await game.get_player(889)
     assert p2["wallet"] == 1_000_000 - 250_000
 
+    # Immediate close < 3s is blocked by anti-spam hold cooldown -> position stays OPEN
     close_cb = Update.model_validate({
         "update_id": 4,
         "callback_query": {
@@ -221,7 +222,23 @@ async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None
         },
     })
     await dp.feed_update(mock_bot, close_cb)
-    assert (await game.get_player(889))["wallet"] >= 1_000_000
+    assert (await game.get_player(889))["wallet"] == 750_000
+
+    # Once hold cooldown elapses, closing solo across MM spread closes cleanly with negative PnL (no self-pump!)
+    market.min_hold_seconds = 0.0
+    close_cb_ok = Update.model_validate({
+        "update_id": 5,
+        "callback_query": {
+            "id": "cb3",
+            "from": {"id": 889, "is_bot": False, "first_name": "Trader2"},
+            "chat_instance": "1",
+            "message": {"message_id": 20, "date": 1700000007, "chat": {"id": 889, "type": "private"}, "text": "Trade"},
+            "data": "pl:close",
+        },
+    })
+    await dp.feed_update(mock_bot, close_cb_ok)
+    w_after = (await game.get_player(889))["wallet"]
+    assert 750_000 < w_after < 1_000_000
 
     # Idempotent test fixture creation
     test_syn1 = await game.ensure_test_fixture()

@@ -26,16 +26,137 @@
       background: #ffffff;
     }
     .tv-stage {
-      position: relative;
+      display: flex;
       flex: 1;
       min-height: 0;
       width: 100%;
+    }
+    .tv-chart-area {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
     }
     #tv-chart {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
+    }
+    .tv-ob-panel {
+      width: 320px;
+      flex-shrink: 0;
+      background: #10141f;
+      color: #f1f5f9;
+      border-left: 1px solid #232b3e;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+    .tv-ob-panel.light {
+      background: #ffffff;
+      color: #131722;
+      border-left-color: #e6e9f0;
+    }
+    .tv-ob-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .tv-ob-pool {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(41, 98, 255, 0.16);
+      color: #60a5fa;
+      border: 1px solid rgba(41, 98, 255, 0.35);
+    }
+    .tv-ob-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr 78px;
+      font-size: 10px;
+      color: #94a3b8;
+      padding: 5px 4px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .tv-ob-cols span:nth-child(2), .tv-ob-cols span:nth-child(3) { text-align: right; }
+    .tv-ob-side {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+      justify-content: center;
+    }
+    .tv-ob-row {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr 78px;
+      align-items: center;
+      padding: 3px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .tv-ob-bar {
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      right: 0;
+      pointer-events: none;
+    }
+    .tv-ob-bar.ask { background: rgba(242, 54, 69, 0.18); }
+    .tv-ob-bar.bid { background: rgba(8, 153, 129, 0.18); }
+    .tv-ob-row span { position: relative; z-index: 1; }
+    .tv-ob-vol { text-align: right; font-weight: 600; }
+    .tv-ob-liq { text-align: right; }
+    .tv-ob-liq-tag {
+      display: inline-block;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: 800;
+      background: rgba(245, 158, 11, 0.24);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.5);
+    }
+    .tv-ob-mid {
+      margin: 6px 0;
+      padding: 7px 9px;
+      border-radius: 7px;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .tv-ob-mid-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 5px;
+    }
+    .tv-ob-mid-val { font-size: 18px; font-weight: 900; }
+    .tv-ob-mid-sp { font-size: 10px; color: #94a3b8; font-weight: 700; }
+    .tv-ob-ratio {
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(242, 54, 69, 0.55);
+      overflow: hidden;
+      display: flex;
+    }
+    .tv-ob-ratio-fill { height: 100%; background: #089981; transition: width 0.25s ease; }
+    .tv-ob-ratio-lbl {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      font-weight: 800;
+      margin-top: 3px;
     }
     .tv-legend {
       position: absolute;
@@ -213,45 +334,74 @@
 <body>
   <main class="tv-shell">
     <section class="tv-stage" aria-label="Свічний графік торгів">
-      <div id="tv-chart"></div>
+      <div class="tv-chart-area" id="tv-chart-area">
+        <div id="tv-chart"></div>
 
-      <div class="tv-legend">
-        <div class="tv-row-title">
-          <span class="tv-symbol-badge">
-            <span class="tv-dot" aria-hidden="true">F</span>
-            <span id="pair-title">FOCUS SYNDICATE / FD · 1с · EXCHANGE</span>
-          </span>
-          <span class="tv-ohlc">
-            <span>ОТКР<strong id="ohlc-o">1.000</strong></span>
-            <span>МАКС<strong id="ohlc-h">1.000</strong></span>
-            <span>МИН<strong id="ohlc-l">1.000</strong></span>
-            <span>ЗАКР<strong id="ohlc-c">1.000</strong></span>
-            <strong id="ohlc-chg" class="up">+0.000 (+0.00%)</strong>
-          </span>
+        <div class="tv-legend">
+          <div class="tv-row-title">
+            <span class="tv-symbol-badge">
+              <span class="tv-dot" aria-hidden="true">F</span>
+              <span id="pair-title">FOCUS SYNDICATE / FD · 1с · EXCHANGE</span>
+            </span>
+            <span class="tv-ohlc">
+              <span>ОТКР<strong id="ohlc-o">1.000</strong></span>
+              <span>МАКС<strong id="ohlc-h">1.000</strong></span>
+              <span>МИН<strong id="ohlc-l">1.000</strong></span>
+              <span>ЗАКР<strong id="ohlc-c">1.000</strong></span>
+              <strong id="ohlc-chg" class="up">+0.000 (+0.00%)</strong>
+            </span>
+          </div>
+
+          <div class="tv-quotes">
+            <div class="tv-pill tv-pill-sell">
+              <span class="tv-pill-price" id="quote-sell">0.995</span>
+              <span class="tv-pill-label">SHORT (BID)</span>
+            </div>
+            <span class="tv-spread" id="quote-spread">0.010</span>
+            <div class="tv-pill tv-pill-buy">
+              <span class="tv-pill-price" id="quote-buy">1.005</span>
+              <span class="tv-pill-label">LONG (ASK)</span>
+            </div>
+          </div>
+
+          <div class="tv-volume-line">
+            <span>Обсяг · FD</span>
+            <strong id="vol-value" class="up">0 K</strong>
+          </div>
         </div>
 
-        <div class="tv-quotes">
-          <div class="tv-pill tv-pill-sell">
-            <span class="tv-pill-price" id="quote-sell">0.999</span>
-            <span class="tv-pill-label">SHORT</span>
-          </div>
-          <span class="tv-spread" id="quote-spread">0.002</span>
-          <div class="tv-pill tv-pill-buy">
-            <span class="tv-pill-price" id="quote-buy">1.001</span>
-            <span class="tv-pill-label">LONG</span>
-          </div>
-        </div>
-
-        <div class="tv-volume-line">
-          <span>Обсяг · FD</span>
-          <strong id="vol-value" class="up">0 K</strong>
+        <div class="tv-watermark">
+          <span class="tv-watermark-mark">TV</span>
+          <span>FocusView</span>
         </div>
       </div>
 
-      <div class="tv-watermark">
-        <span class="tv-watermark-mark">TV</span>
-        <span>FocusView</span>
-      </div>
+      <aside class="tv-ob-panel" id="tv-ob-panel" aria-label="Стакан заявок">
+        <div class="tv-ob-hdr">
+          <span>📊 ORDER BOOK</span>
+          <span class="tv-ob-pool" id="tv-ob-pool">Банк: 0 FD</span>
+        </div>
+        <div class="tv-ob-cols">
+          <span>Ціна</span>
+          <span>Обсяг</span>
+          <span>Лікв. 💥</span>
+        </div>
+        <div class="tv-ob-side" id="tv-ob-asks"></div>
+        <div class="tv-ob-mid">
+          <div class="tv-ob-mid-top">
+            <span class="tv-ob-mid-val up" id="tv-ob-mid-val">1.000</span>
+            <span class="tv-ob-mid-sp" id="tv-ob-mid-sp">Спред 1.00%</span>
+          </div>
+          <div class="tv-ob-ratio">
+            <div class="tv-ob-ratio-fill" id="tv-ob-ratio-fill" style="width: 50%;"></div>
+          </div>
+          <div class="tv-ob-ratio-lbl">
+            <span class="up" id="tv-ob-long-lbl">50% LONG</span>
+            <span class="down" id="tv-ob-short-lbl">50% SHORT</span>
+          </div>
+        </div>
+        <div class="tv-ob-side" id="tv-ob-bids"></div>
+      </aside>
     </section>
 
     <footer class="tv-footer">
@@ -269,6 +419,7 @@
 
   <script>
     (function () {
+      const chartArea = document.getElementById("tv-chart-area");
       const container = document.getElementById("tv-chart");
       const chart = LightweightCharts.createChart(container, {
         layout: {
@@ -349,6 +500,10 @@
         document.querySelector(".tv-footer").style.background = isDark ? "#0b0e17" : "#ffffff";
         document.querySelector(".tv-footer").style.color = isDark ? "#e2e8f0" : "#131722";
         document.querySelector(".tv-footer").style.borderTopColor = isDark ? "#232b3e" : "#e6e9f0";
+        const obPanel = document.getElementById("tv-ob-panel");
+        if (obPanel) {
+          obPanel.classList.toggle("light", !isDark);
+        }
         chart.applyOptions({
           layout: {
             background: { type: "solid", color: isDark ? "#07090e" : "#ffffff" },
@@ -430,6 +585,72 @@
         }
       }
 
+      function renderScreenOrderBook(ob, openStats) {
+        if (!ob) return;
+        const asksEl = document.getElementById("tv-ob-asks");
+        const bidsEl = document.getElementById("tv-ob-bids");
+        const asks = Array.isArray(ob.asks) ? ob.asks : [];
+        const bids = Array.isArray(ob.bids) ? ob.bids : [];
+        const maxVol = Math.max(
+          1,
+          ...asks.map((r) => Number(r.volume || 0)),
+          ...bids.map((r) => Number(r.volume || 0))
+        );
+
+        document.getElementById("tv-ob-pool").textContent = `Банк: ${fmtVol(ob.escrow_pool || 0)} FD`;
+        const mid = Number(ob.mid_price || 1.0);
+        const midEl = document.getElementById("tv-ob-mid-val");
+        midEl.textContent = mid.toFixed(3);
+        midEl.className = "tv-ob-mid-val " + (mid >= startPrice ? "up" : "down");
+        document.getElementById("tv-ob-mid-sp").textContent = `Спред ${Number(ob.spread_pct || 1.0).toFixed(2)}%`;
+
+        els.sell.textContent = Number(ob.best_bid || mid - 0.005).toFixed(3);
+        els.buy.textContent = Number(ob.best_ask || mid + 0.005).toFixed(3);
+        els.spread.textContent = Math.max(0, Number(ob.best_ask || 1) - Number(ob.best_bid || 1)).toFixed(3);
+
+        const lm = Number((openStats && openStats.long_margin) || 0);
+        const sm = Number((openStats && openStats.short_margin) || 0);
+        const totM = lm + sm;
+        const longPct = totM > 0 ? Math.round((lm / totM) * 100) : 50;
+        const shortPct = 100 - longPct;
+        document.getElementById("tv-ob-ratio-fill").style.width = `${longPct}%`;
+        document.getElementById("tv-ob-long-lbl").textContent = `${longPct}% LONG`;
+        document.getElementById("tv-ob-short-lbl").textContent = `${shortPct}% SHORT`;
+
+        function buildSide(box, rows, cls) {
+          box.replaceChildren();
+          rows.forEach((r) => {
+            const row = document.createElement("div");
+            row.className = "tv-ob-row";
+            const bar = document.createElement("div");
+            bar.className = "tv-ob-bar " + cls;
+            bar.style.width = `${Math.min(100, Math.max(4, (Number(r.volume || 0) / maxVol) * 100))}%`;
+
+            const pS = document.createElement("span");
+            pS.className = cls === "ask" ? "down" : "up";
+            pS.textContent = Number(r.price).toFixed(3);
+
+            const vS = document.createElement("span");
+            vS.className = "tv-ob-vol";
+            vS.textContent = fmtVol(r.volume);
+
+            const lS = document.createElement("span");
+            lS.className = "tv-ob-liq";
+            if (Number(r.liq_volume || 0) > 0) {
+              const t = document.createElement("span");
+              t.className = "tv-ob-liq-tag";
+              t.textContent = `💥 ${fmtVol(r.liq_volume)}`;
+              lS.appendChild(t);
+            }
+            row.append(bar, pS, vS, lS);
+            box.appendChild(row);
+          });
+        }
+
+        buildSide(asksEl, asks, "ask");
+        buildSide(bidsEl, bids, "bid");
+      }
+
       function applyFullSnapshot(msg) {
         const pitch = msg.pitch;
         const state = msg.state;
@@ -437,6 +658,9 @@
           applyScreenTheme(state.board_theme);
         }
         updateStatus(pitch, state);
+        if (msg.orderbook) {
+          renderScreenOrderBook(msg.orderbook, msg.open_stats);
+        }
 
         if (!pitch || (state && (state.phase === "OFFLINE" || state.board_mode === "OFFLINE"))) {
           activePitchId = null;
@@ -563,10 +787,10 @@
 
       new ResizeObserver(() => {
         chart.applyOptions({
-          width: container.clientWidth,
-          height: container.clientHeight,
+          width: chartArea.clientWidth,
+          height: chartArea.clientHeight,
         });
-      }).observe(container);
+      }).observe(chartArea);
 
       updateClock();
       setInterval(updateClock, 1000);

@@ -140,15 +140,138 @@
     .down { color: var(--red); }
     .chart-stage {
       flex: 1;
-      position: relative;
+      display: flex;
       min-height: 460px;
       width: 100%;
+    }
+    .chart-canvas-wrap {
+      flex: 1;
+      position: relative;
+      min-width: 0;
+      min-height: 460px;
     }
     #board-tv-chart {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
+    }
+    .orderbook-panel {
+      width: 340px;
+      flex-shrink: 0;
+      background: var(--card);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+    .ob-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .ob-pool-badge {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(41, 98, 255, 0.14);
+      color: #60a5fa;
+      border: 1px solid rgba(41, 98, 255, 0.32);
+    }
+    .ob-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr 84px;
+      padding: 6px 4px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .ob-cols span:nth-child(2), .ob-cols span:nth-child(3) { text-align: right; }
+    .ob-side {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+      justify-content: center;
+    }
+    .ob-row {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr 84px;
+      align-items: center;
+      padding: 4px 6px;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 5px;
+      overflow: hidden;
+    }
+    .ob-bar {
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      right: 0;
+      pointer-events: none;
+      border-radius: 4px;
+      transition: width 0.2s ease;
+    }
+    .ob-bar.ask { background: rgba(242, 54, 69, 0.18); }
+    .ob-bar.bid { background: rgba(8, 153, 129, 0.18); }
+    .ob-row span { position: relative; z-index: 1; }
+    .ob-vol { text-align: right; color: var(--text); font-weight: 600; }
+    .ob-liq-cell { text-align: right; }
+    .ob-liq-tag {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 800;
+      background: rgba(245, 158, 11, 0.22);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.5);
+    }
+    .ob-mid-box {
+      margin: 8px 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+    }
+    .ob-mid-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .ob-mid-price { font-size: 20px; font-weight: 900; }
+    .ob-spread { font-size: 11px; color: var(--muted); font-weight: 700; }
+    .ob-ratio-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(242, 54, 69, 0.55);
+      overflow: hidden;
+      display: flex;
+    }
+    .ob-ratio-long {
+      height: 100%;
+      background: var(--green);
+      transition: width 0.25s ease;
+    }
+    .ob-ratio-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 800;
+      margin-top: 4px;
     }
     .chart-status-pill {
       padding: 6px 14px;
@@ -366,7 +489,35 @@
       </div>
     </div>
     <div class="chart-stage">
-      <div id="board-tv-chart"></div>
+      <div class="chart-canvas-wrap" id="board-chart-wrap">
+        <div id="board-tv-chart"></div>
+      </div>
+      <aside class="orderbook-panel" aria-label="Біржовий стакан заявок">
+        <div class="ob-header">
+          <span>📊 СТАКАН ЗАЯВОК</span>
+          <span class="ob-pool-badge" id="ob-escrow">Банк: 0 FD</span>
+        </div>
+        <div class="ob-cols">
+          <span>Ціна</span>
+          <span>Обсяг MM</span>
+          <span>Лікв. 💥</span>
+        </div>
+        <div class="ob-side" id="ob-asks"></div>
+        <div class="ob-mid-box">
+          <div class="ob-mid-top">
+            <span class="ob-mid-price up" id="ob-mid-price">1.000</span>
+            <span class="ob-spread" id="ob-spread">Спред 1.00%</span>
+          </div>
+          <div class="ob-ratio-bar">
+            <div class="ob-ratio-long" id="ob-ratio-long" style="width: 50%;"></div>
+          </div>
+          <div class="ob-ratio-labels">
+            <span class="up" id="ob-long-pct">50% LONG</span>
+            <span class="down" id="ob-short-pct">50% SHORT</span>
+          </div>
+        </div>
+        <div class="ob-side" id="ob-bids"></div>
+      </aside>
     </div>
     <div class="chart-feed-bar" id="chart-feed-bar">
       <span style="color: var(--muted);">⚡ Останні угоди з'являться тут...</span>
@@ -431,6 +582,7 @@
       let currentTheme = "dark";
 
       // Setup LightweightCharts instance for auto-switching chart mode
+      const chartWrap = document.getElementById("board-chart-wrap");
       const chartContainer = document.getElementById("board-tv-chart");
       const chart = LightweightCharts.createChart(chartContainer, {
         layout: {
@@ -518,9 +670,81 @@
         dEl.style.color = diff >= 0 ? "#10b981" : "#f23645";
       }
 
+      function fmtShortFd(n) {
+        const v = Number(n || 0);
+        if (v >= 1_000_000) return (v / 1_000_000).toFixed(2) + "M";
+        if (v >= 1_000) return Math.round(v / 1_000) + "k";
+        return String(Math.round(v));
+      }
+
+      function renderOrderBook(ob, openStats) {
+        if (!ob) return;
+        const asksEl = document.getElementById("ob-asks");
+        const bidsEl = document.getElementById("ob-bids");
+        const asks = Array.isArray(ob.asks) ? ob.asks : [];
+        const bids = Array.isArray(ob.bids) ? ob.bids : [];
+        const maxVol = Math.max(
+          1,
+          ...asks.map((r) => Number(r.volume || 0)),
+          ...bids.map((r) => Number(r.volume || 0))
+        );
+
+        document.getElementById("ob-escrow").textContent = `Банк: ${fmtShortFd(ob.escrow_pool || 0)} FD`;
+        const midEl = document.getElementById("ob-mid-price");
+        const mid = Number(ob.mid_price || 1.0);
+        midEl.textContent = mid.toFixed(3);
+        midEl.className = "ob-mid-price " + (mid >= baselinePrice ? "up" : "down");
+        document.getElementById("ob-spread").textContent = `Спред ${Number(ob.spread_pct || 1.0).toFixed(2)}%`;
+
+        const lm = Number((openStats && openStats.long_margin) || 0);
+        const sm = Number((openStats && openStats.short_margin) || 0);
+        const totM = lm + sm;
+        const longPct = totM > 0 ? Math.round((lm / totM) * 100) : 50;
+        const shortPct = 100 - longPct;
+        document.getElementById("ob-ratio-long").style.width = `${longPct}%`;
+        document.getElementById("ob-long-pct").textContent = `${longPct}% LONG`;
+        document.getElementById("ob-short-pct").textContent = `${shortPct}% SHORT`;
+
+        function buildRows(container, rows, sideCls) {
+          container.replaceChildren();
+          rows.forEach((r) => {
+            const row = document.createElement("div");
+            row.className = "ob-row";
+            const bar = document.createElement("div");
+            bar.className = "ob-bar " + sideCls;
+            const wPct = Math.min(100, Math.max(4, (Number(r.volume || 0) / maxVol) * 100));
+            bar.style.width = `${wPct}%`;
+
+            const pSpan = document.createElement("span");
+            pSpan.className = sideCls === "ask" ? "down" : "up";
+            pSpan.textContent = Number(r.price).toFixed(3);
+
+            const vSpan = document.createElement("span");
+            vSpan.className = "ob-vol";
+            vSpan.textContent = fmtShortFd(r.volume);
+
+            const lSpan = document.createElement("span");
+            lSpan.className = "ob-liq-cell";
+            if (Number(r.liq_volume || 0) > 0) {
+              const tag = document.createElement("span");
+              tag.className = "ob-liq-tag";
+              tag.textContent = `💥 ${fmtShortFd(r.liq_volume)}`;
+              lSpan.appendChild(tag);
+            }
+
+            row.append(bar, pSpan, vSpan, lSpan);
+            container.appendChild(row);
+          });
+        }
+
+        buildRows(asksEl, asks, "ask");
+        buildRows(bidsEl, bids, "bid");
+      }
+
       function renderChartSnapshot(snap) {
         const pitch = snap.pitch;
         if (!pitch) return;
+        renderOrderBook(snap.orderbook, snap.open_stats);
         document.getElementById("chart-ticker").textContent = `${pitch.syndicate_name || "TEAM"} / FD · 1с`;
         document.getElementById("chart-case").textContent = pitch.case_title || "Живий графік виступу";
         const pill = document.getElementById("chart-status-pill");
@@ -561,7 +785,7 @@
           updateChartPriceDisplay(pitch.current_price);
         }
         requestAnimationFrame(() => {
-          chart.applyOptions({ width: chartContainer.clientWidth, height: chartContainer.clientHeight });
+          chart.applyOptions({ width: chartWrap.clientWidth, height: chartWrap.clientHeight });
         });
       }
 
@@ -748,10 +972,10 @@
       }
 
       new ResizeObserver(() => {
-        if (chartContainer.clientWidth > 0 && chartContainer.clientHeight > 0) {
-          chart.applyOptions({ width: chartContainer.clientWidth, height: chartContainer.clientHeight });
+        if (chartWrap.clientWidth > 0 && chartWrap.clientHeight > 0) {
+          chart.applyOptions({ width: chartWrap.clientWidth, height: chartWrap.clientHeight });
         }
-      }).observe(chartContainer);
+      }).observe(chartWrap);
 
       loadInitial();
       connectWs();

@@ -199,10 +199,6 @@ def create_admin_router(
                         kb = InlineKeyboardMarkup(
                             inline_keyboard=[
                                 [InlineKeyboardButton(text="⏹ Завершити спітч", callback_data=f"adm:pitch_stop:{pitch_id}:{stage}")],
-                                [
-                                    InlineKeyboardButton(text="📈 MC ↑", callback_data=f"adm:mc_pitch:UP:{pitch_id}:{stage}"),
-                                    InlineKeyboardButton(text="📉 MC ↓", callback_data=f"adm:mc_pitch:DOWN:{pitch_id}:{stage}"),
-                                ],
                             ]
                         )
                         try:
@@ -291,6 +287,7 @@ def create_admin_router(
         ADMIN_DUEL_MONITORS.clear()
         pending_input.clear()
         sync.clear_runtime_state()
+        market.clear_runtime_state()
         await game.stop_game()
         if start_lobby:
             await game.start_game()
@@ -513,13 +510,32 @@ def create_admin_router(
         rows = []
         if pitch["status"] in ("RUNNING", "PAUSED"):
             rows.append([pause_btn])
-            rows.append([
-                InlineKeyboardButton(text="📈 Margin Call ↑ (+35%)", callback_data="adm:tr_mc:UP"),
-                InlineKeyboardButton(text="📉 Margin Call ↓ (-35%)", callback_data="adm:tr_mc:DOWN"),
-            ])
             rows.append([InlineKeyboardButton(text="⏹ Завершити поточні торги", callback_data=f"adm:pitch_stop:{pitch['id']}:{pitch.get('stage', 1)}")])
+            rows.append([InlineKeyboardButton(text="⚠️ Аварійне втручання (Margin Call)", callback_data="adm:tr_emerg")])
         rows.append([InlineKeyboardButton(text="🔄 Оновити", callback_data="adm:trading"), InlineKeyboardButton(text="⬅️ Назад", callback_data="adm:game")])
         await _edit_or_send(target, text, InlineKeyboardMarkup(inline_keyboard=rows))
+
+    @router.callback_query(F.data == "adm:tr_emerg")
+    async def cb_tr_emerg(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="⚠️ Margin Call ↑ (+35%)", callback_data="adm:tr_mc:UP"),
+                    InlineKeyboardButton(text="⚠️ Margin Call ↓ (-35%)", callback_data="adm:tr_mc:DOWN"),
+                ],
+                [InlineKeyboardButton(text="⬅️ Назад до керування торгами", callback_data="adm:trading")],
+            ]
+        )
+        await _edit_or_send(
+            cb,
+            "⚠️ <b>АВАРІЙНЕ ВТРУЧАННЯ В СТАКАН</b>\n\n"
+            "У звичайній грі графік рухають виключно ордери залу.\n"
+            "Використовуйте примусовий стрибок лише у надзвичайній ситуації:",
+            kb,
+        )
+        await cb.answer()
 
     @router.callback_query(F.data == "adm:trading")
     async def cb_trading(cb: CallbackQuery) -> None:

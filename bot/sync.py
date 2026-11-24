@@ -148,25 +148,28 @@ def format_trade_text(
     is_own_team: bool,
     ticker_label: str,
     selected_leverage: int = 5,
+    est_exit_price: Optional[float] = None,
 ) -> str:
     cur_price = float(pitch["current_price"])
     status_icon = "🟢 LIVE" if pitch["status"] == "RUNNING" else "⏸ ПАУЗА"
     header = (
         f"📈 <b>ТОРГИ: {ticker_label}</b> ({status_icon})\n"
         f"📋 Кейс: <i>{pitch.get('case_title') or 'Бізнес-пітч'}</i>\n"
-        f"💵 Поточна ціна: <b>{cur_price:.3f} FD</b>\n"
+        f"💵 Mid-ціна стакана: <b>{cur_price:.3f} FD</b>\n"
         f"💼 Ваш вільний баланс: <b>{int(player['wallet']):,} FD</b>\n"
     )
     if is_own_team:
-        return header + "\n🎤 <i>Виступає ваша команда! Ви не можете торгувати проти своїх, але отримуєте 2% роялті з кожної відкритої позиції зали.</i>"
+        return header + "\n🎤 <i>Виступає ваша команда! Ви не можете торгувати проти своїх, але отримуєте 2% роялті з кожної першої угоди гравця зали.</i>"
     if open_pos:
         sign = "+" if live_pnl >= 0 else ""
         emoji = "📈" if live_pnl >= 0 else "📉"
+        exit_lbl = f"{est_exit_price:.3f}" if est_exit_price is not None else f"{cur_price:.3f}"
         return (
             header
             + f"\n🔔 <b>Відкрита позиція:</b> {open_pos['side']} <b>{int(open_pos['margin']):,} FD</b> (x{open_pos['leverage']})\n"
-            + f"• Точка входу: <b>{float(open_pos['entry_price']):.3f}</b> | Ліквідація: <b>{float(open_pos['liq_price']):.3f}</b>\n"
-            + f"{emoji} <b>Поточний PNL: {sign}{live_pnl:,} FD</b>"
+            + f"• Вхід (VWAP): <b>{float(open_pos['entry_price']):.3f}</b> | Вихід у стакан: <b>{exit_lbl}</b>\n"
+            + f"• Ліквідація: <b>{float(open_pos['liq_price']):.3f}</b>\n"
+            + f"{emoji} <b>Реальний PNL (стакан): {sign}{live_pnl:,} FD</b>"
         )
     return header + f"⚡ Плече: <b>x{selected_leverage}</b>\n\nОберіть ставку, плече та напрямок <b>LONG</b> (успіх) або <b>SHORT</b> (провал):"
 
@@ -329,14 +332,9 @@ class GameSyncHub:
             )
 
         live_pnl = 0
+        est_exit: Optional[float] = None
         if open_pos:
-            live_pnl = compute_pnl(
-                open_pos["side"],
-                int(open_pos["margin"]),
-                int(open_pos["leverage"]),
-                float(open_pos["entry_price"]),
-                float(pitch["current_price"]),
-            )
+            live_pnl, est_exit = await self.market.estimate_position_live(pitch, open_pos)
 
         is_own = await self._is_player_on_stage(tg_id, player, pitch)
         if ticker_label is None:
@@ -345,7 +343,14 @@ class GameSyncHub:
         selected_stake = self._selected_stake.get(tg_id, "250000")
         selected_leverage = self._selected_leverage.get(tg_id, 5)
         text = format_trade_text(
-            player, pitch, open_pos, live_pnl, is_own, ticker_label, selected_leverage=selected_leverage
+            player,
+            pitch,
+            open_pos,
+            live_pnl,
+            is_own,
+            ticker_label,
+            selected_leverage=selected_leverage,
+            est_exit_price=est_exit,
         )
         kb = build_trade_keyboard(
             pitch,
@@ -581,6 +586,23 @@ class GameSyncHub:
         if pitch and pitch.get("is_duel"):
             pitch["syndicate_name"] = await self._get_pitch_ticker_label(pitch)
         candles = await self.market.get_pitch_candles(pitch["id"]) if pitch else []
+        orderbook = await self.market.get_active_orderbook_snapshot() if pitch else None
+        open_stats = {"open_count": 0, "long_margin": 0, "short_margin": 0}
+        if pitch:
+            async with self.game.db.connect() as db:
+                orows = await fetchall_dicts(
+                    db,
+                    "SELECT side, COALESCE(SUM(margin), 0) AS total_margin, COUNT(*) AS cnt "
+                    "FROM positions WHERE pitch_id = ? AND status = 'OPEN' GROUP BY side",
+                    (pitch["id"],),
+                )
+                for row in orows:
+                    open_stats["open_count"] += int(row["cnt"])
+                    if row["side"] == "LONG":
+                        open_stats["long_margin"] = int(row["total_margin"])
+                    elif row["side"] == "SHORT":
+                        open_stats["short_margin"] = int(row["total_margin"])
+
         syndicates = await self.game.list_syndicates_with_totals()
         players = await self.game.get_all_players(include_test=False, exclude_tg_ids=self.admin_tg_ids)
         duel = None
@@ -604,6 +626,8 @@ class GameSyncHub:
             "state": state,
             "pitch": pitch,
             "candles": candles,
+            "orderbook": orderbook,
+            "open_stats": open_stats,
             "syndicates": syndicates,
             "players_count": len(players),
             "top_players": players[:10],
