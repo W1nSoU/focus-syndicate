@@ -155,8 +155,24 @@ def create_admin_router(
     if pending_input is None:
         pending_input = {}
 
-    def is_admin(user_id: int) -> bool:
-        return user_id in settings.admin_tg_ids
+    def is_admin(user_id: int, username: Optional[str] = None) -> bool:
+        ok = settings.is_admin_user(user_id, username)
+        if ok:
+            market.admin_tg_ids.add(int(user_id))
+            sync.admin_tg_ids.add(int(user_id))
+        return ok
+
+    @router.message.outer_middleware()
+    async def _admin_username_msg_mw(handler, event: Message, data: dict[str, Any]):
+        if event.from_user:
+            is_admin(event.from_user.id, event.from_user.username)
+        return await handler(event, data)
+
+    @router.callback_query.outer_middleware()
+    async def _admin_username_cb_mw(handler, event: CallbackQuery, data: dict[str, Any]):
+        if event.from_user:
+            is_admin(event.from_user.id, event.from_user.username)
+        return await handler(event, data)
 
     async def _edit_or_send(target: CallbackQuery | Message, text: str, kb: InlineKeyboardMarkup) -> Optional[Message]:
         if isinstance(target, CallbackQuery) and target.message:

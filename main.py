@@ -180,14 +180,17 @@ def main() -> None:
     parser.add_argument("--web-only", action="store_true", help="Run FastAPI UI without Telegram bot polling")
     parser.add_argument("--port", type=int, default=0, help="Override PORT from env")
     parser.add_argument("--db", type=str, default="", help="Override DB_PATH from env")
+    parser.add_argument("--env-file", type=str, default="", help="Path to custom .env file for multi-city instances")
     args = parser.parse_args()
 
+    settings = load_settings(env_file=args.env_file or None)
     if args.port:
         os.environ["PORT"] = str(args.port)
+        settings = replace(settings, port=int(args.port))
     if args.db:
         os.environ["DB_PATH"] = args.db
+        settings = replace(settings, db_path=args.db)
 
-    settings = load_settings()
     try:
         asyncio.run(run_app(settings, web_only=args.web_only))
     except KeyboardInterrupt:

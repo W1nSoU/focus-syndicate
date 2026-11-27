@@ -1,4 +1,10 @@
 .env
+.env.lviv
+.env.kyiv
+.env.warsaw
+.pids/
+.logs/
+CITIES_LINKS.txt
 venv/
 __pycache__/
 *.pyc

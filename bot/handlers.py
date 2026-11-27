@@ -301,7 +301,9 @@ def create_player_router(
         full_name = message.from_user.full_name or f"Гравець {tg_id}"
         username = message.from_user.username or ""
 
-        if tg_id in settings.admin_tg_ids and not payload.startswith(("syn_", "ally_")):
+        if settings.is_admin_user(tg_id, username) and not payload.startswith(("syn_", "ally_")):
+            market.admin_tg_ids.add(int(tg_id))
+            sync.admin_tg_ids.add(int(tg_id))
             await send_admin_dashboard(message, game, market, edit=False)
             return
 
