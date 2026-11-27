@@ -675,50 +675,53 @@ def create_admin_router(
         )
         await cb.answer()
 
-    # --- TEAMS & ROLE ASSIGNMENT ---
-    @router.callback_query(F.data == "adm:teams")
-    async def cb_teams_list(cb: CallbackQuery) -> None:
-        if not is_admin(cb.from_user.id):
-            return
+    # --- TEAMS & ROLE / BALANCE ASSIGNMENT ---
+    async def _show_teams_list(target: CallbackQuery | Message, banner: str = "") -> None:
         syns = await game.list_syndicates_with_totals()
         if not syns:
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="adm:game")]])
-            await _edit_or_send(cb, "🏢 <b>Команд ще немає.</b>", kb)
-            await cb.answer()
+            await _edit_or_send(target, "🏢 <b>Команд ще немає.</b>", kb)
             return
-        lines = ["🏢 <b>СПИСОК КОМАНД</b>\n"]
-        rows = []
+        lines = []
+        if banner:
+            lines.append(banner + "\n")
+        lines.append("🏢 <b>СПИСОК КОМАНД</b>\n")
+        rows = [
+            [InlineKeyboardButton(text="⚖️ Вирівняти капітали всіх команд", callback_data="adm:teams_eq")]
+        ]
         for idx, s in enumerate(syns, 1):
             lines.append(f"{idx}. <b>{html.escape(s['name'])}</b> — {int(s['total_capital']):,} FD ({s['member_count']} ос., код <code>{s['code_4']}</code>)")
             rows.append([
                 InlineKeyboardButton(
-                    text=f"🏢 {s['name']} ({s['member_count']} ос.)",
+                    text=f"🏢 {s['name']} — {int(s['total_capital']):,} FD ({s['member_count']} ос.)",
                     callback_data=f"adm:team:{s['id']}",
                 )
             ])
         rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="adm:game")])
-        await _edit_or_send(cb, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
-        await cb.answer()
+        await _edit_or_send(target, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
 
-    @router.callback_query(F.data.startswith("adm:team:"))
-    async def cb_team_detail(cb: CallbackQuery) -> None:
-        if not is_admin(cb.from_user.id):
-            return
-        syn_id = int(cb.data.split(":")[2])
+    async def _show_team_detail(target: CallbackQuery | Message, syn_id: int, banner: str = "") -> bool:
         syn = await game.get_syndicate_details(syn_id)
         if not syn:
-            await cb.answer("Команду не знайдено", show_alert=True)
-            return
+            return False
         partner = await game.get_syndicate_synergy_partner(syn_id)
-        lines = [
+        lines = []
+        if banner:
+            lines.append(banner + "\n")
+        lines.extend([
             f"🏢 <b>{html.escape(syn['name'])}</b> (код <code>{syn['code_4']}</code>)",
-            f"💰 Капітал: <b>{int(syn['total_capital']):,} FD</b>",
+            f"💰 Капітал: <b>{int(syn['total_capital']):,} FD</b> ({len(syn['members'])} ос.)",
             f"📦 Ресурс: <b>{html.escape(syn.get('resource_name') or '—')}</b>",
-        ]
+        ])
         if partner:
             lines.append(f"🤝 Синергія: з <b>«{html.escape(partner['partner_name'])}»</b>")
-        lines.append("\n<b>Склад команди (натисніть щоб змінити роль):</b>")
-        rows = []
+        lines.append("\n<b>Керування капіталом та ролями учасників:</b>")
+        rows = [
+            [
+                InlineKeyboardButton(text="➖ Зняти FD з команди", callback_data=f"adm:tm_bal:{syn_id}:sub"),
+                InlineKeyboardButton(text="➕ Додати FD команді", callback_data=f"adm:tm_bal:{syn_id}:add"),
+            ]
+        ]
         for m in syn["members"]:
             role_lbl = ROLE_LABELS_UA.get(m["role"], m["role"])
             tag = f"@{m['username']}" if m.get("username") else m["full_name"]
@@ -727,8 +730,148 @@ def create_admin_router(
                 InlineKeyboardButton(text=f"Роль: {m['full_name'][:18]}", callback_data=f"adm:tm_role:{syn_id}:{m['tg_id']}"),
             ])
         rows.append([InlineKeyboardButton(text="⬅️ До списку команд", callback_data="adm:teams")])
-        await _edit_or_send(cb, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
+        await _edit_or_send(target, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
+        return True
+
+    @router.callback_query(F.data == "adm:teams")
+    async def cb_teams_list(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        pending_input.pop(cb.from_user.id, None)
+        await _show_teams_list(cb)
         await cb.answer()
+
+    @router.callback_query(F.data == "adm:teams_eq")
+    async def cb_teams_equalize_menu(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        pending_input[cb.from_user.id] = "adm:teams_eq_custom"
+        syns = [s for s in await game.list_syndicates_with_totals() if int(s.get("member_count") or 0) > 0]
+        if not syns:
+            await cb.answer("Немає команд з учасниками", show_alert=True)
+            return
+        caps = [int(s["total_capital"]) for s in syns]
+        min_cap, max_cap = min(caps), max(caps)
+        lines = [
+            "⚖️ <b>ВИРІВНЮВАННЯ КАПІТАЛІВ УСІХ КОМАНД</b>\n",
+            f"• Активних команд: <b>{len(syns)}</b>",
+            f"• Найменший капітал: <b>{min_cap:,} FD</b>",
+            f"• Найбільший капітал: <b>{max_cap:,} FD</b>\n",
+            "<b>Поточні баланси:</b>",
+        ]
+        for s in syns:
+            lines.append(f"• <b>{html.escape(s['name'])}</b> ({s['member_count']} ос.) — <b>{int(s['total_capital']):,} FD</b>")
+        lines.append(
+            "\nОберіть автоматичне вирівнювання або <b>напишіть у чат єдину суму в FD</b> (наприклад <code>5000000</code>), яку отримає кожна команда:"
+        )
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=f"📉 По найменшій команді ({min_cap:,} FD)", callback_data="adm:teams_eq_go:MIN")],
+                [InlineKeyboardButton(text=f"📈 По найбільшій команді ({max_cap:,} FD)", callback_data="adm:teams_eq_go:MAX")],
+                [InlineKeyboardButton(text="⬅️ Назад до списку команд", callback_data="adm:teams")],
+            ]
+        )
+        await _edit_or_send(cb, "\n".join(lines), kb)
+        await cb.answer()
+
+    @router.callback_query(F.data.startswith("adm:teams_eq_go:"))
+    async def cb_teams_equalize_go(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        mode = cb.data.split(":")[2]
+        pending_input.pop(cb.from_user.id, None)
+        try:
+            res = await game.equalize_all_syndicates(mode=mode)  # type: ignore[arg-type]
+        except ValueError as exc:
+            await cb.answer(str(exc), show_alert=True)
+            return
+        await sync.broadcast_all_widgets()
+        await sync.broadcast_web_snapshot("balance_adjusted", {"equalized": res})
+        target_cap = int(res["target_capital"])
+        banner = f"✅ <b>Усі команди вирівняно до {target_cap:,} FD!</b> (змінено команд: {res['adjusted_count']})"
+        await _show_teams_list(cb, banner=banner)
+        await cb.answer(f"Вирівняно до {target_cap:,} FD")
+
+    @router.callback_query(F.data.startswith("adm:team:"))
+    async def cb_team_detail(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        pending_input.pop(cb.from_user.id, None)
+        syn_id = int(cb.data.split(":")[2])
+        ok = await _show_team_detail(cb, syn_id)
+        if not ok:
+            await cb.answer("Команду не знайдено", show_alert=True)
+            return
+        await cb.answer()
+
+    @router.callback_query(F.data.startswith("adm:tm_bal:"))
+    async def cb_team_balance_prompt(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        _, _, syn_id_s, op = cb.data.split(":")
+        syn_id = int(syn_id_s)
+        syn = await game.get_syndicate_details(syn_id)
+        if not syn:
+            await cb.answer("Команду не знайдено", show_alert=True)
+            return
+        pending_input[cb.from_user.id] = f"adm:tm_bal:{syn_id}:{op}"
+        action_title = "➖ ЗНЯТИ КОШТИ З КОМАНДИ" if op == "sub" else "➕ ДОДАТИ КОШТИ КОМАНДІ"
+        sign = "-" if op == "sub" else "+"
+        desc = (
+            "Сума спишеться пропорційно з усіх учасників команди."
+            if op == "sub"
+            else "Сума розподілиться порівну між усіма учасниками команди."
+        )
+        text = (
+            f"💰 <b>{action_title}</b>\n\n"
+            f"• Команда: <b>{html.escape(syn['name'])}</b> ({len(syn['members'])} ос.)\n"
+            f"• Поточний капітал: <b>{int(syn['total_capital']):,} FD</b>\n\n"
+            f"<i>{desc}</i>\n"
+            "Оберіть швидку суму кнопкою або <b>надішліть будь-яке число в FD повідомленням у чат</b>:"
+        )
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text=f"{sign}100,000 FD", callback_data=f"adm:tm_bal_go:{syn_id}:{op}:100000"),
+                    InlineKeyboardButton(text=f"{sign}250,000 FD", callback_data=f"adm:tm_bal_go:{syn_id}:{op}:250000"),
+                ],
+                [
+                    InlineKeyboardButton(text=f"{sign}500,000 FD", callback_data=f"adm:tm_bal_go:{syn_id}:{op}:500000"),
+                    InlineKeyboardButton(text=f"{sign}1,000,000 FD", callback_data=f"adm:tm_bal_go:{syn_id}:{op}:1000000"),
+                ],
+                [
+                    InlineKeyboardButton(text=f"{sign}2,000,000 FD", callback_data=f"adm:tm_bal_go:{syn_id}:{op}:2000000"),
+                ],
+                [InlineKeyboardButton(text="⬅️ Назад до команди", callback_data=f"adm:team:{syn_id}")],
+            ]
+        )
+        await _edit_or_send(cb, text, kb)
+        await cb.answer()
+
+    @router.callback_query(F.data.startswith("adm:tm_bal_go:"))
+    async def cb_team_balance_execute(cb: CallbackQuery) -> None:
+        if not is_admin(cb.from_user.id):
+            return
+        _, _, syn_id_s, op, amt_s = cb.data.split(":")
+        syn_id = int(syn_id_s)
+        amount = int(amt_s)
+        delta = -amount if op == "sub" else amount
+        pending_input.pop(cb.from_user.id, None)
+        try:
+            res = await game.adjust_syndicate_balance(syn_id, delta)
+        except ValueError as exc:
+            await cb.answer(str(exc), show_alert=True)
+            return
+        await sync.broadcast_all_widgets()
+        await sync.broadcast_web_snapshot("balance_adjusted", {"adjustment": res})
+        applied = int(res["applied_delta"])
+        sign_str = f"+{applied:,}" if applied > 0 else f"{applied:,}"
+        banner = (
+            f"✅ <b>Баланс «{html.escape(res['name'])}» змінено на {sign_str} FD!</b> "
+            f"({int(res['old_capital']):,} ➡️ <b>{int(res['new_capital']):,} FD</b>)"
+        )
+        await _show_team_detail(cb, syn_id, banner=banner)
+        await cb.answer(f"Баланс змінено: {sign_str} FD")
 
     @router.callback_query(F.data.startswith("adm:tm_role:"))
     async def cb_team_member_role(cb: CallbackQuery) -> None:
@@ -767,15 +910,8 @@ def create_admin_router(
             return
         await sync.broadcast_all_widgets()
         await sync.broadcast_web_snapshot("role_updated")
-        # Redirect back to team details
-        cb_copy = cb
-        # Build team detail view directly
-        syn = await game.get_syndicate_details(int(syn_id_s))
-        if syn:
-            lines = [f"✅ Роль оновлено на <b>{ROLE_LABELS_UA.get(role, role)}</b>.\n\n🏢 <b>{html.escape(syn['name'])}</b>"]
-            rows = [[InlineKeyboardButton(text=f"Роль: {m['full_name'][:18]}", callback_data=f"adm:tm_role:{syn_id_s}:{m['tg_id']}")] for m in syn["members"]]
-            rows.append([InlineKeyboardButton(text="⬅️ До списку команд", callback_data="adm:teams")])
-            await _edit_or_send(cb_copy, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
+        banner = f"✅ Роль оновлено на <b>{ROLE_LABELS_UA.get(role, role)}</b>."
+        await _show_team_detail(cb, int(syn_id_s), banner=banner)
         await cb.answer("Роль призначено")
 
     # --- PAGINATED PLAYERS LIST ---
@@ -1906,6 +2042,38 @@ def create_admin_router(
                     parse_mode="HTML",
                 )
                 await _show_stage4_menu(message)
+
+            elif mode.startswith("adm:tm_bal:"):
+                _, _, syn_id_s, op = mode.split(":")
+                syn_id = int(syn_id_s)
+                clean_num = txt.replace(" ", "").replace(",", "").lstrip("+-")
+                if not clean_num.isdigit() or int(clean_num) <= 0:
+                    raise ValueError("Введіть додатне ціле число в FD (наприклад 1000000)")
+                amount = int(clean_num)
+                delta = -amount if op == "sub" else amount
+                res = await game.adjust_syndicate_balance(syn_id, delta)
+                pending_input.pop(uid, None)
+                await sync.broadcast_all_widgets()
+                await sync.broadcast_web_snapshot("balance_adjusted", {"adjustment": res})
+                applied = int(res["applied_delta"])
+                sign_str = f"+{applied:,}" if applied > 0 else f"{applied:,}"
+                banner = (
+                    f"✅ <b>Баланс «{html.escape(res['name'])}» змінено на {sign_str} FD!</b> "
+                    f"({int(res['old_capital']):,} ➡️ <b>{int(res['new_capital']):,} FD</b>)"
+                )
+                await _show_team_detail(message, syn_id, banner=banner)
+
+            elif mode == "adm:teams_eq_custom":
+                clean_num = txt.replace(" ", "").replace(",", "")
+                if not clean_num.isdigit() or int(clean_num) <= 0:
+                    raise ValueError("Введіть додатне ціле число в FD (наприклад 5000000)")
+                target_cap = int(clean_num)
+                res = await game.equalize_all_syndicates(mode="CUSTOM", target_capital=target_cap)
+                pending_input.pop(uid, None)
+                await sync.broadcast_all_widgets()
+                await sync.broadcast_web_snapshot("balance_adjusted", {"equalized": res})
+                banner = f"✅ <b>Усі команди вирівняно до {target_cap:,} FD!</b> (змінено команд: {res['adjusted_count']})"
+                await _show_teams_list(message, banner=banner)
         except Exception as exc:
             await message.answer(f"⚠️ {exc}\nСпробуйте ще раз або натисніть /admin.")
 

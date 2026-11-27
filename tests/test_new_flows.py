@@ -258,3 +258,62 @@ async def test_grill_me_refinements(tmp_path) -> None:
 
     with pytest.raises(ValueError, match="СЕО"):
         await game.buy_player(s4["id"], 5, s3["id"], fee=100_000)
+
+
+@pytest.mark.asyncio
+async def test_syndicate_balance_deduct_add_and_equalize_unequal_teams(tmp_path) -> None:
+    db = Database(str(tmp_path / "bal.db"))
+    await db.init(initial_balance=1_000_000)
+    game = GameEngine(db, initial_balance=1_000_000)
+    await game.start_game()
+
+    # Create 3 teams with unequal member counts:
+    # Team A: 6 players -> 6,000,000 FD
+    # Team B: 5 players -> 5,000,000 FD
+    # Team C: 4 players -> 4,000,000 FD
+    for uid in range(1, 16):
+        await game.ensure_player(uid, f"Player_{uid}", f"p{uid}")
+
+    sa = await game.create_syndicate(1, "Alpha_6")
+    for uid in range(2, 7):
+        await game.join_syndicate_by_code(uid, sa["code_4"])
+
+    sb = await game.create_syndicate(7, "Beta_5")
+    for uid in range(8, 12):
+        await game.join_syndicate_by_code(uid, sb["code_4"])
+
+    sc = await game.create_syndicate(12, "Gamma_4")
+    for uid in range(13, 16):
+        await game.join_syndicate_by_code(uid, sc["code_4"])
+
+    assert (await game.get_syndicate_details(sa["id"]))["total_capital"] == 6_000_000
+    assert (await game.get_syndicate_details(sb["id"]))["total_capital"] == 5_000_000
+    assert (await game.get_syndicate_details(sc["id"]))["total_capital"] == 4_000_000
+
+    # 1. Manual deduction: deduct 1,000,000 FD from Alpha_6 -> drops from 6M to 5M proportionally across all 6 members
+    res_sub = await game.adjust_syndicate_balance(sa["id"], -1_000_000)
+    assert res_sub["old_capital"] == 6_000_000
+    assert res_sub["new_capital"] == 5_000_000
+    assert res_sub["applied_delta"] == -1_000_000
+    alpha_members = (await game.get_syndicate_details(sa["id"]))["members"]
+    assert all(m["wallet"] > 800_000 for m in alpha_members)  # nobody zeroed out!
+
+    # 2. Manual credit: add 1,000,000 FD to Gamma_4 -> rises from 4M to 5M (250k per member)
+    res_add = await game.adjust_syndicate_balance(sc["id"], 1_000_000)
+    assert res_add["old_capital"] == 4_000_000
+    assert res_add["new_capital"] == 5_000_000
+    gamma_members = (await game.get_syndicate_details(sc["id"]))["members"]
+    assert all(m["wallet"] == 1_250_000 for m in gamma_members)
+
+    # 3. Equalize all teams to a custom target (e.g. 6,000,000 FD) and then to MIN
+    await game.adjust_syndicate_balance(sa["id"], 1_000_000)  # Alpha back to 6M
+    eq_min = await game.equalize_all_syndicates(mode="MIN")
+    assert eq_min["target_capital"] == 5_000_000
+    for sid in (sa["id"], sb["id"], sc["id"]):
+        assert (await game.get_syndicate_details(sid))["total_capital"] == 5_000_000
+
+    eq_custom = await game.equalize_all_syndicates(mode="CUSTOM", target_capital=4_500_000)
+    assert eq_custom["target_capital"] == 4_500_000
+    for sid in (sa["id"], sb["id"], sc["id"]):
+        assert (await game.get_syndicate_details(sid))["total_capital"] == 4_500_000
+

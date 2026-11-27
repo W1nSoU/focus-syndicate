@@ -466,6 +466,128 @@ class GameEngine:
             syn["total_capital"] = sum(int(m["wallet"]) for m in members)
             return syn
 
+    async def adjust_syndicate_balance(
+        self,
+        syndicate_id: int,
+        delta: int,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Adds (delta > 0) or deducts (delta < 0) FD across a syndicate's members proportionally/equally."""
+        if delta == 0:
+            raise ValueError("Сума зміни балансу не може дорівнювати 0")
+        async with self.db.tx() as db:
+            syn = await fetchone_dict(db, "SELECT * FROM syndicates WHERE id = ?", (syndicate_id,))
+            if not syn:
+                raise ValueError("Команду не знайдено")
+            members = await fetchall_dicts(
+                db,
+                "SELECT tg_id, wallet, role FROM players WHERE syndicate_id = ?",
+                (syndicate_id,),
+            )
+            if not members:
+                raise ValueError("У команді немає учасників для зміни балансу")
+
+            old_capital = sum(int(m["wallet"]) for m in members)
+            if delta < 0:
+                eff_reason = reason or "admin_deduct"
+                deducted, _ = await deduct_from_syndicate(
+                    db, syndicate_id, abs(int(delta)), eff_reason, strict=False
+                )
+                applied_delta = -int(deducted)
+            else:
+                eff_reason = reason or "admin_credit"
+                await distribute_to_syndicate(
+                    db, syndicate_id, int(delta), eff_reason
+                )
+                applied_delta = int(delta)
+
+            after_members = await fetchall_dicts(
+                db,
+                "SELECT wallet FROM players WHERE syndicate_id = ?",
+                (syndicate_id,),
+            )
+            new_capital = sum(int(m["wallet"]) for m in after_members)
+            return {
+                "syndicate_id": int(syndicate_id),
+                "name": syn["name"],
+                "member_count": len(members),
+                "old_capital": old_capital,
+                "new_capital": new_capital,
+                "applied_delta": new_capital - old_capital if delta > 0 else applied_delta,
+            }
+
+    async def equalize_all_syndicates(
+        self,
+        mode: Literal["MIN", "MAX", "CUSTOM"] = "MIN",
+        target_capital: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Equalizes total_capital across all non-empty syndicates to MIN, MAX, or CUSTOM amount."""
+        async with self.db.tx() as db:
+            syns = await fetchall_dicts(
+                db,
+                """
+                SELECT s.id, s.name,
+                       COUNT(p.tg_id) AS member_count,
+                       COALESCE(SUM(p.wallet), 0) AS total_capital
+                FROM syndicates s
+                LEFT JOIN players p ON p.syndicate_id = s.id
+                GROUP BY s.id
+                HAVING COUNT(p.tg_id) > 0
+                ORDER BY s.id ASC
+                """,
+            )
+            if not syns:
+                raise ValueError("Немає команд з учасниками для вирівнювання")
+
+            capitals = [int(s["total_capital"]) for s in syns]
+            if mode == "MIN":
+                target = min(capitals)
+            elif mode == "MAX":
+                target = max(capitals)
+            elif mode == "CUSTOM":
+                if target_capital is None or int(target_capital) < 0:
+                    raise ValueError("Цільовий капітал має бути >= 0")
+                target = int(target_capital)
+            else:
+                raise ValueError("Невідомий режим вирівнювання")
+
+            adjusted: list[dict[str, Any]] = []
+            for s in syns:
+                sid = int(s["id"])
+                cur_cap = int(s["total_capital"])
+                diff = target - cur_cap
+                if diff < 0:
+                    await deduct_from_syndicate(
+                        db, sid, abs(diff), "admin_equalize", strict=False
+                    )
+                elif diff > 0:
+                    await distribute_to_syndicate(
+                        db, sid, diff, "admin_equalize"
+                    )
+                after_row = await fetchone_dict(
+                    db,
+                    "SELECT COALESCE(SUM(wallet), 0) AS cap FROM players WHERE syndicate_id = ?",
+                    (sid,),
+                )
+                new_cap = int((after_row or {}).get("cap") or 0)
+                adjusted.append(
+                    {
+                        "syndicate_id": sid,
+                        "name": s["name"],
+                        "member_count": int(s["member_count"]),
+                        "old_capital": cur_cap,
+                        "new_capital": new_cap,
+                        "delta": new_cap - cur_cap,
+                    }
+                )
+
+            return {
+                "mode": mode,
+                "target_capital": target,
+                "adjusted": adjusted,
+                "adjusted_count": sum(1 for a in adjusted if a["delta"] != 0),
+            }
+
     async def get_syndicate_ledger_summary(self, syndicate_id: int, limit: int = 12) -> Optional[dict[str, Any]]:
         """Фінансовий звіт команди для Бухгалтера та СЕО: баланс, підсумки за категоріями та останні транзакції."""
         syn = await self.get_syndicate_details(syndicate_id)
