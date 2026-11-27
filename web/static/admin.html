@@ -214,6 +214,7 @@
     <nav class="nav-links" aria-label="Вікна проектора">
       <a href="/screen" target="_blank" rel="noopener">📈 Окремо /screen (Графік)</a>
       <a href="/board" target="_blank" rel="noopener">🏆 Окремо /board (Табло + QR)</a>
+      <button type="button" class="red" id="btn-header-reset">🔄 Завершити гру (Нова гра)</button>
     </nav>
   </header>
 
@@ -224,7 +225,10 @@
         <button type="button" class="green" data-phase="LOBBY" data-board="LOBBY">🟢 Лобі (QR + Команди)</button>
         <button type="button" class="amber" data-phase="PRE_MARKET_LOCK" data-board="LOCK">⏳ Етап 1 · Lock (Скоро торги)</button>
         <button type="button" class="primary" data-phase="TRADING" data-board="TRADING">📈 Торги</button>
-        <button type="button" data-phase="FINALE" data-board="FINALE">🏆 Фінальний Лідерборд</button>
+        <button type="button" class="dark" data-phase="FINALE" data-board="FINALE">🏆 Фінальний Лідерборд</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="red" id="btn-card-reset" style="width: 100%;">🔄 Завершити гру та почати нову (скинути всі команди й баланси)</button>
       </div>
       <label for="board-mode-select">Режим табло /board без зміни фази:</label>
       <div class="grid-2">
@@ -328,7 +332,15 @@
     </section>
 
     <section class="card wide">
-      <h2>7. Синдикати та Учасники (Капітал = сума гаманців учасників)</h2>
+      <h2>
+        <span>7. Синдикати та Учасники (Капітал = сума гаманців учасників)</span>
+      </h2>
+      <div class="btn-row" style="margin-bottom: 14px; align-items: center;">
+        <button type="button" class="amber" id="btn-eq-min">⚖️ Вирівняти всі по найменшій</button>
+        <button type="button" class="primary" id="btn-eq-max">📈 Вирівняти всі по найбільшій</button>
+        <input type="number" id="eq-custom-val" value="5000000" step="500000" min="0" style="width: 170px;" placeholder="Сума FD для всіх">
+        <button type="button" class="dark" id="btn-eq-custom">🎯 Встановити цю суму всім командам</button>
+      </div>
       <table>
         <thead>
           <tr>
@@ -338,6 +350,7 @@
             <th>Ресурс</th>
             <th>Учасники та ролі</th>
             <th>Капітал (FD)</th>
+            <th>Керування балансом команди</th>
           </tr>
         </thead>
         <tbody id="syn-table-body"></tbody>
@@ -495,10 +508,93 @@
           const c5 = document.createElement("td");
           c5.textContent = (s.members || []).map((m) => `${m.full_name} [${m.role}]`).join(", ") || "—";
           const c6 = document.createElement("td"); c6.className = "num"; c6.textContent = `${Number(s.total_capital).toLocaleString("uk-UA")} FD`;
-          tr.append(c1, c2, c3, c4, c5, c6);
+          const c7 = document.createElement("td");
+          const actWrap = document.createElement("div");
+          actWrap.style.display = "flex";
+          actWrap.style.flexWrap = "wrap";
+          actWrap.style.gap = "5px";
+
+          [
+            { lbl: "-1M", delta: -1000000, cls: "red" },
+            { lbl: "-500k", delta: -500000, cls: "red" },
+            { lbl: "+500k", delta: 500000, cls: "green" },
+            { lbl: "+1M", delta: 1000000, cls: "green" },
+          ].forEach((b) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = b.cls;
+            btn.style.padding = "5px 9px";
+            btn.style.fontSize = "12px";
+            btn.textContent = b.lbl;
+            btn.addEventListener("click", async () => {
+              try {
+                const res = await postJson("/api/admin/syndicate/balance", { syndicate_id: s.id, delta: b.delta });
+                showToast(`${s.name}: ${Number(res.new_capital).toLocaleString("uk-UA")} FD`);
+              } catch (e) { showToast(e.message, true); }
+            });
+            actWrap.appendChild(btn);
+          });
+
+          const customBtn = document.createElement("button");
+          customBtn.type = "button";
+          customBtn.style.padding = "5px 9px";
+          customBtn.style.fontSize = "12px";
+          customBtn.textContent = "✏️ Зняти/Додати...";
+          customBtn.addEventListener("click", async () => {
+            const raw = window.prompt(`Введіть суму зміни для «${s.name}» (з мінусом щоб зняти, наприклад -1000000, або додатне щоб додати):`, "-1000000");
+            if (!raw) return;
+            const delta = Number(raw.replace(/[\s,]/g, ""));
+            if (!Number.isFinite(delta) || delta === 0) {
+              showToast("Введіть ненульове число", true);
+              return;
+            }
+            try {
+              const res = await postJson("/api/admin/syndicate/balance", { syndicate_id: s.id, delta: Math.trunc(delta) });
+              showToast(`${s.name}: ${Number(res.old_capital).toLocaleString("uk-UA")} -> ${Number(res.new_capital).toLocaleString("uk-UA")} FD`);
+            } catch (e) { showToast(e.message, true); }
+          });
+          actWrap.appendChild(customBtn);
+          c7.appendChild(actWrap);
+
+          tr.append(c1, c2, c3, c4, c5, c6, c7);
           tbody.appendChild(tr);
         });
       }
+
+      async function handleFinishAndStartNewGame() {
+        const ok = window.confirm("Завершити поточну гру, повністю очистити всі команди/гравців/ставки та одразу розпочати НОВУ гру (Етап 0: Лобі + QR)?");
+        if (!ok) return;
+        try {
+          await postJson("/api/admin/reset", { start_new: true });
+          showToast("Гру завершено! Стартувала нова гра (Етап 0: Лобі + QR)");
+        } catch (e) { showToast(e.message, true); }
+      }
+
+      document.getElementById("btn-header-reset").addEventListener("click", handleFinishAndStartNewGame);
+      document.getElementById("btn-card-reset").addEventListener("click", handleFinishAndStartNewGame);
+
+      document.getElementById("btn-eq-min").addEventListener("click", async () => {
+        try {
+          const res = await postJson("/api/admin/syndicates/equalize", { mode: "MIN" });
+          showToast(`Усі команди вирівняно до ${Number(res.target_capital).toLocaleString("uk-UA")} FD!`);
+        } catch (e) { showToast(e.message, true); }
+      });
+
+      document.getElementById("btn-eq-max").addEventListener("click", async () => {
+        try {
+          const res = await postJson("/api/admin/syndicates/equalize", { mode: "MAX" });
+          showToast(`Усі команди вирівняно до ${Number(res.target_capital).toLocaleString("uk-UA")} FD!`);
+        } catch (e) { showToast(e.message, true); }
+      });
+
+      document.getElementById("btn-eq-custom").addEventListener("click", async () => {
+        try {
+          const val = Number(document.getElementById("eq-custom-val").value);
+          if (!Number.isFinite(val) || val <= 0) throw new Error("Введіть додатну суму FD");
+          const res = await postJson("/api/admin/syndicates/equalize", { mode: "CUSTOM", target_capital: Math.trunc(val) });
+          showToast(`Усі команди вирівняно до ${Number(res.target_capital).toLocaleString("uk-UA")} FD!`);
+        } catch (e) { showToast(e.message, true); }
+      });
 
       document.getElementById("pitch-team").addEventListener("change", refreshPitchSpeakers);
       document.getElementById("hh-from").addEventListener("change", refreshHeadhuntSelects);

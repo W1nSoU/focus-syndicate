@@ -67,6 +67,20 @@ class DuelStartReq(BaseModel):
     syndicate_b: int
 
 
+class ResetReq(BaseModel):
+    start_new: bool = True
+
+
+class SyndicateBalanceReq(BaseModel):
+    syndicate_id: int
+    delta: int
+
+
+class SyndicatesEqualizeReq(BaseModel):
+    mode: str = "MIN"
+    target_capital: Optional[int] = None
+
+
 class WebSocketManager:
     def __init__(self) -> None:
         self.clients: set[WebSocket] = set()
@@ -215,16 +229,41 @@ def create_web_app(
         return await build_full_snapshot(game, market, exclude_tg_ids=settings.admin_tg_ids)
 
     @app.post("/api/admin/reset")
-    async def api_admin_reset() -> dict[str, Any]:
+    async def api_admin_reset(req: Optional[ResetReq] = None) -> dict[str, Any]:
         from bot.admin_handlers import ADMIN_DUEL_MONITORS, cancel_all_admin_timers
         cancel_all_admin_timers()
         ADMIN_DUEL_MONITORS.clear()
         if sync is not None:
             sync.clear_runtime_state()
         market.clear_runtime_state()
-        state = await game.stop_game()
-        await _sync_all("game_stopped")
-        return {"ok": True, "state": state}
+        await game.stop_game()
+        start_new = True if req is None else bool(req.start_new)
+        if start_new:
+            state = await game.start_game()
+            await _sync_all("game_started")
+        else:
+            state = await game.get_state()
+            await _sync_all("game_stopped")
+        return {"ok": True, "state": state, "started_new": start_new}
+
+    @app.post("/api/admin/syndicate/balance")
+    async def api_syndicate_balance(req: SyndicateBalanceReq) -> dict[str, Any]:
+        try:
+            res = await game.adjust_syndicate_balance(req.syndicate_id, req.delta)
+            await _sync_all("balance_adjusted", extra={"adjustment": res})
+            return {"ok": True, **res}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/admin/syndicates/equalize")
+    async def api_syndicates_equalize(req: SyndicatesEqualizeReq) -> dict[str, Any]:
+        try:
+            mode = (req.mode or "MIN").upper()
+            res = await game.equalize_all_syndicates(mode=mode, target_capital=req.target_capital)  # type: ignore[arg-type]
+            await _sync_all("balance_adjusted", extra={"equalized": res})
+            return {"ok": True, **res}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/admin/phase")
     async def api_phase(req: PhaseReq) -> dict[str, Any]:

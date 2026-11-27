@@ -124,6 +124,32 @@ async def test_web_pages_and_admin_endpoints(tmp_path) -> None:
         assert r.status_code == 200
         assert (await game.get_player(103))["syndicate_id"] == sb["id"]
 
+        # Test balance adjustment and equalize endpoints
+        r_bal = await client.post(
+            "/api/admin/syndicate/balance",
+            json={"syndicate_id": sb["id"], "delta": -500_000},
+        )
+        assert r_bal.status_code == 200
+        assert r_bal.json()["applied_delta"] == -500_000
+
+        r_eq = await client.post(
+            "/api/admin/syndicates/equalize",
+            json={"mode": "CUSTOM", "target_capital": 2_000_000},
+        )
+        assert r_eq.status_code == 200
+        assert r_eq.json()["target_capital"] == 2_000_000
+
+        # Test "Завершити гру" (/api/admin/reset) -> clears players/teams and starts a fresh new game (LOBBY + QR)
+        r_rst = await client.post("/api/admin/reset", json={"start_new": True})
+        assert r_rst.status_code == 200
+        rst_data = r_rst.json()
+        assert rst_data["started_new"] is True
+        assert rst_data["state"]["is_active"] == 1
+        assert rst_data["state"]["phase"] == "LOBBY"
+        assert rst_data["state"]["board_mode"] == "QR"
+        assert await game.get_all_players() == []
+        assert await game.list_syndicates_with_totals() == []
+
 
 @pytest.mark.asyncio
 async def test_admin_start_routing_and_widget_query_lock_guard(tmp_path) -> None:
