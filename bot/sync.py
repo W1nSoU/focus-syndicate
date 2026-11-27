@@ -120,6 +120,8 @@ def build_trade_keyboard(
 
 
 def format_player_menu_text(state: dict[str, Any], player: dict[str, Any], syndicate: Optional[dict[str, Any]]) -> str:
+    import html as _html
+
     is_active = bool(state.get("is_active", 0))
     stage = int(state.get("stage", 0))
     if not is_active:
@@ -130,11 +132,24 @@ def format_player_menu_text(state: dict[str, Any], player: dict[str, Any], syndi
         )
     stage_title, stage_desc = STAGE_INFO.get(stage, ("FOCUS SYNDICATE", ""))
     role_ua = ROLE_LABELS_UA.get(player.get("role", "MEMBER"), "👤 Учасник")
-    team_lbl = f"«{syndicate['name']}»" if syndicate else "Одинак (без команди)"
+    team_lbl = f"«{_html.escape(syndicate['name'])}»" if syndicate else "Одинак (без команди)"
+    extra_block = ""
+    if stage == 1:
+        case_txt = (state.get("case_text") or "").strip()
+        if case_txt:
+            extra_block = f"\n\n📋 <b>БІЗНЕС-КЕЙС ЕТАПУ 1:</b>\n«<i>{_html.escape(case_txt)}</i>»"
+    elif stage == 2:
+        crisis_txt = (state.get("crisis_text") or "⚡ Блекаут + колапс логістики! Виживуть тільки альянси.").strip()
+        res_txt = _html.escape(str((syndicate or {}).get("resource_name") or "—"))
+        extra_block = (
+            f"\n\n⚡ <b>КРИЗА РАУНДУ:</b>\n«<i>{_html.escape(crisis_txt)}</i>»"
+            + (f"\n📦 <b>Ресурс вашої команди:</b> <b>{res_txt}</b>" if syndicate else "")
+        )
     return (
         f"💼 <b>FOCUS SYNDICATE</b>\n"
         f"📍 <b>{stage_title}</b>\n"
-        f"<i>{stage_desc}</i>\n\n"
+        f"<i>{stage_desc}</i>"
+        f"{extra_block}\n\n"
         f"💰 Ваш баланс: <b>{int(player['wallet']):,} FD</b>\n"
         f"🏢 Команда: <b>{team_lbl}</b> · {role_ua}"
     )

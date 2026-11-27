@@ -746,7 +746,8 @@
         if (!pitch) return;
         renderOrderBook(snap.orderbook, snap.open_stats);
         document.getElementById("chart-ticker").textContent = `${pitch.syndicate_name || "TEAM"} / FD · 1с`;
-        document.getElementById("chart-case").textContent = pitch.case_title || "Живий графік виступу";
+        const stateCase = (snap.state && snap.state.case_text) ? snap.state.case_text : "";
+        document.getElementById("chart-case").textContent = pitch.case_title || stateCase || "Живий графік виступу";
         const pill = document.getElementById("chart-status-pill");
         if (pitch.status === "RUNNING") {
           pill.textContent = "● LIVE ТОРГИ ВІДКРИТО";
@@ -821,15 +822,24 @@
         } else if (phase === "PRE_MARKET_LOCK" || mode === "LOCK") {
           banner.classList.add("visible", "lock");
           bTitle.textContent = "⏳ Скоро почнуться торги!";
-          bSub.textContent = "Увага на головний екран. Підготовка спікера та відкриття ринку.";
-        } else if (phase === "SYNERGY" || mode === "SYNERGY") {
+          bSub.textContent = state.case_text
+            ? `📋 Бізнес-кейс раунду: «${state.case_text}»`
+            : "Увага на головний екран. Підготовка спікера та відкриття ринку.";
+        } else if (phase === "SYNERGY" || mode === "SYNERGY" || Number(state.stage) === 2) {
           banner.classList.add("visible", "crisis");
           bTitle.textContent = "⚡ РИНКОВА КРИЗА · РАУНД СИНЕРГІЇ";
-          bSub.textContent = state.crisis_text || "Знайдіть партнера через QR (+1,000,000 FD кожному)!";
+          bSub.textContent = state.crisis_text || "⚡ Блекаут + колапс логістики! Знайдіть партнера через QR (+1,000,000 FD кожному)!";
         } else if (phase === "TRADING" && snap.pitch) {
           banner.classList.add("visible");
           bTitle.textContent = `📈 НА СЦЕНІ: ${snap.pitch.syndicate_name}`;
-          bSub.textContent = `Поточний курс: ${Number(snap.pitch.current_price).toFixed(3)} · Торги в боті відкрито!`;
+          const activeCase = snap.pitch.case_title || state.case_text || "";
+          bSub.textContent = `Поточний курс: ${Number(snap.pitch.current_price).toFixed(3)} FD` + (activeCase ? ` · 📋 Кейс: «${activeCase}»` : " · Торги в боті відкрито!");
+        } else if (phase === "STAGE_1" || Number(state.stage) === 1) {
+          banner.classList.add("visible");
+          bTitle.textContent = "🦈 ЕТАП 1: SHARK TANK — БІЗНЕС-КЕЙС РАУНДУ";
+          bSub.textContent = state.case_text
+            ? `📋 Кейс для команд: «${state.case_text}»`
+            : "Презентація бізнес-кейсів Дипломатами команд (таймер 2 хв).";
         } else if (phase === "FINALE" || mode === "FINALE" || state.stage === 5) {
           const syns = snap.syndicates || [];
           const winner = syns[0];

@@ -231,6 +231,11 @@ class GameEngine:
                     if not s.get("resource_name"):
                         res = shuffled[idx % len(shuffled)]
                         await db.execute("UPDATE syndicates SET resource_name = ? WHERE id = ?", (res, s["id"]))
+                if not ((gs or {}).get("crisis_text") or "").strip():
+                    await db.execute(
+                        "UPDATE game_state SET crisis_text = ?, crisis_confirmed = 1 WHERE id = 1",
+                        ("⚡ Блекаут + колапс логістики! Виживуть тільки альянси.",),
+                    )
 
             await db.execute(
                 """
