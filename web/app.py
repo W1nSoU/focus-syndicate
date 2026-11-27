@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 import qrcode
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -183,6 +184,7 @@ def create_web_app(
     ws_manager: Optional[WebSocketManager] = None,
 ) -> FastAPI:
     app = FastAPI(title="FOCUS SYNDICATE")
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     ws_hub = ws_manager or WebSocketManager()
     app.state.ws_manager = ws_hub
 

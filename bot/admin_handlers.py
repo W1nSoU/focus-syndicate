@@ -214,6 +214,10 @@ def create_admin_router(
                         )
                         kb = InlineKeyboardMarkup(
                             inline_keyboard=[
+                                [
+                                    InlineKeyboardButton(text="📈 ↑ (+7%)", callback_data=f"adm:mc_pitch:UP:{pitch_id}:{stage}"),
+                                    InlineKeyboardButton(text="📉 ↓ (-7%)", callback_data=f"adm:mc_pitch:DOWN:{pitch_id}:{stage}"),
+                                ],
                                 [InlineKeyboardButton(text="⏹ Завершити спітч", callback_data=f"adm:pitch_stop:{pitch_id}:{stage}")],
                             ]
                         )
@@ -525,9 +529,12 @@ def create_admin_router(
         )
         rows = []
         if pitch["status"] in ("RUNNING", "PAUSED"):
+            rows.append([
+                InlineKeyboardButton(text="📈 Імпульс ↑ (+7%)", callback_data="adm:tr_mc:UP"),
+                InlineKeyboardButton(text="📉 Імпульс ↓ (-7%)", callback_data="adm:tr_mc:DOWN"),
+            ])
             rows.append([pause_btn])
             rows.append([InlineKeyboardButton(text="⏹ Завершити поточні торги", callback_data=f"adm:pitch_stop:{pitch['id']}:{pitch.get('stage', 1)}")])
-            rows.append([InlineKeyboardButton(text="⚠️ Аварійне втручання (Margin Call)", callback_data="adm:tr_emerg")])
         rows.append([InlineKeyboardButton(text="🔄 Оновити", callback_data="adm:trading"), InlineKeyboardButton(text="⬅️ Назад", callback_data="adm:game")])
         await _edit_or_send(target, text, InlineKeyboardMarkup(inline_keyboard=rows))
 
@@ -538,17 +545,16 @@ def create_admin_router(
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
-                    InlineKeyboardButton(text="⚠️ Margin Call ↑ (+35%)", callback_data="adm:tr_mc:UP"),
-                    InlineKeyboardButton(text="⚠️ Margin Call ↓ (-35%)", callback_data="adm:tr_mc:DOWN"),
+                    InlineKeyboardButton(text="📈 Margin Call ↑ (+7%)", callback_data="adm:tr_mc:UP"),
+                    InlineKeyboardButton(text="📉 Margin Call ↓ (-7%)", callback_data="adm:tr_mc:DOWN"),
                 ],
                 [InlineKeyboardButton(text="⬅️ Назад до керування торгами", callback_data="adm:trading")],
             ]
         )
         await _edit_or_send(
             cb,
-            "⚠️ <b>АВАРІЙНЕ ВТРУЧАННЯ В СТАКАН</b>\n\n"
-            "У звичайній грі графік рухають виключно ордери залу.\n"
-            "Використовуйте примусовий стрибок лише у надзвичайній ситуації:",
+            "⚡ <b>ІМПУЛЬС ГРАФІКА (MARGIN CALL ±7%)</b>\n\n"
+            "Кожен клік зсуває ціну стакана на <b>±7%</b> (можна натискати кілька разів підряд):",
             kb,
         )
         await cb.answer()
@@ -584,7 +590,8 @@ def create_admin_router(
         await sync.broadcast_all_widgets()
         await sync.broadcast_web_snapshot("margin_call", {"margin_call": res})
         await _show_trading_ctrl(cb)
-        await cb.answer(f"⚡ Margin Call {direction}: ліквідовано {res['liquidated_count']}")
+        arrow = "↑ +7%" if direction == "UP" else "↓ -7%"
+        await cb.answer(f"⚡ {arrow} -> {float(res['price']):.3f} FD (лікв: {res['liquidated_count']})")
 
     @router.callback_query(F.data.startswith("adm:mc_pitch:"))
     async def cb_mc_pitch(cb: CallbackQuery) -> None:
@@ -598,7 +605,8 @@ def create_admin_router(
             return
         await sync.broadcast_all_widgets()
         await sync.broadcast_web_snapshot("margin_call", {"margin_call": res})
-        await cb.answer(f"⚡ Margin Call {direction}: ліквідовано {res['liquidated_count']}")
+        arrow = "↑ +7%" if direction == "UP" else "↓ -7%"
+        await cb.answer(f"⚡ {arrow} -> {float(res['price']):.3f} FD (лікв: {res['liquidated_count']})")
 
     # --- DASHBOARDS ---
     async def _show_dashboards(target: CallbackQuery | Message) -> None:

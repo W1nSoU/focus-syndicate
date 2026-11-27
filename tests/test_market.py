@@ -101,9 +101,13 @@ async def test_margin_call_spike_liquidates_opposite_and_long_win_bonus(tmp_path
     await market.start_pitch(syn["id"], 20, require_deposit=False)
 
     await market.open_position(22, "SHORT", 100_000, leverage=5)
-    mc = await market.trigger_margin_call("UP")
-    assert mc["direction"] == "UP"
-    assert mc["liquidated_count"] >= 1
+    # 1 click of +7% moves organically without instant liquidation; 3 clicks (~22.5%) liquidate x5 SHORT (liq at +20%)
+    mc1 = await market.trigger_margin_call("UP")
+    assert mc1["direction"] == "UP"
+    assert mc1["liquidated_count"] == 0
+    await market.trigger_margin_call("UP")
+    mc3 = await market.trigger_margin_call("UP")
+    assert mc3["liquidated_count"] >= 1
 
     await market.open_position(23, "LONG", 100_000, leverage=5)
     summary = await market.close_pitch("LONG")

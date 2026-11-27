@@ -1352,7 +1352,7 @@ class GameEngine:
             if active_pitch and active_pitch.get("is_duel") and active_pitch["status"] in ("RUNNING", "PAUSED"):
                 direction = "UP" if outcome == "BOTH_SPLIT" else "DOWN"
                 try:
-                    await market.trigger_margin_call(direction)
+                    await market.trigger_margin_call(direction, pct=0.25)
                 except Exception:
                     pass
                 final_status = "CLOSED_LONG" if outcome == "BOTH_SPLIT" else "CLOSED_SHORT"

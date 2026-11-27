@@ -748,10 +748,11 @@ class MarketEngine:
                 "liquidated": liquidated,
             }
 
-    async def trigger_margin_call(self, direction: Literal["UP", "DOWN"]) -> dict[str, Any]:
-        """Emergency admin override: shifts book (+35% / -35%) and liquidates crossed isolated positions."""
+    async def trigger_margin_call(self, direction: Literal["UP", "DOWN"], pct: float = 0.07) -> dict[str, Any]:
+        """Admin market impulse: shifts book by ±pct (default ±7% per click) and liquidates crossed positions."""
         if direction not in ("UP", "DOWN"):
             raise ValueError("Напрям має бути UP або DOWN")
+        step = max(0.01, min(0.80, float(pct)))
         now = time.time()
         async with self.db.tx() as db:
             gs = await fetchone_dict(db, "SELECT active_pitch_id FROM game_state WHERE id = 1")
@@ -763,12 +764,12 @@ class MarketEngine:
 
             book = await self._get_or_rebuild_book(db, pitch)
             prev = book.mid_price
-            factor = 1.35 if direction == "UP" else 0.65
+            factor = (1.0 + step) if direction == "UP" else max(0.1, 1.0 - step)
             book.force_price_jump(factor)
             liquidated = await self._liquidate_crossed_positions(db, int(pitch["id"]), book, now)
             nxt = book.mid_price
             await db.execute("UPDATE pitch_sessions SET current_price = ? WHERE id = ?", (nxt, pitch["id"]))
-            candle = await self._append_candle(db, pitch["id"], prev, nxt, vol_fd=1_500_000, wick_scale=0.02)
+            candle = await self._append_candle(db, pitch["id"], prev, nxt, vol_fd=500_000, wick_scale=0.005)
             return {
                 "direction": direction,
                 "price": nxt,
